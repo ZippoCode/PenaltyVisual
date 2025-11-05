@@ -16,16 +16,16 @@ class ObjectDetector:
             self.config = Config()
 
         self._load_model()
-        self._load_tracker()
+        self.tracker = Path(self.config.tracking.tracker_config)
 
-        self.confidence = self.config.detection.confidence
-        self.KICKER_CLASS_ID = self.config.classes.kicker
-        self.BALL_CLASS_ID = self.config.classes.ball
+        self.confidence = self.config.yolo.confidence
+        self.KICKER_CLASS_ID = self.config.yolo.classes.kicker
+        self.BALL_CLASS_ID = self.config.yolo.classes.ball
 
         logger.info(f"Confidence threshold: {self.confidence}")
 
     def _load_model(self):
-        model_path = Path(self.config.model.weights)
+        model_path = Path(self.config.yolo.weights)
 
         if model_path.exists():
             logger.info(f"Loading model: {model_path}")
@@ -38,16 +38,6 @@ class ObjectDetector:
 
         total_params = sum(p.numel() for p in self.model.model.parameters())
         logger.info(f"Model parameters: {total_params:,}")
-
-    def _load_tracker(self):
-        tracker_path = Path(self.config.tracking.tracker)
-
-        if tracker_path.exists():
-            logger.info(f"Using custom tracker: {tracker_path}")
-            self.tracker = str(tracker_path)
-        else:
-            logger.info(f"Using default tracker: {self.config.tracking.tracker}")
-            self.tracker = self.config.tracking.tracker
 
     def detect(self, frame: np.ndarray, class_id: int) -> List[Dict]:
         results = self.model(frame, verbose=False)

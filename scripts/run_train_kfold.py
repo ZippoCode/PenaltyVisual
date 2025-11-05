@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from penalty_vision.config.config import Config
 from penalty_vision.config.training_config import get_training_config
 from penalty_vision.dataset.dataloaders import create_dataloaders_from_fold
 from penalty_vision.dataset.dataset_utils import create_kfold_splits
@@ -139,7 +140,7 @@ def train_single_fold(fold_idx, fold_data, config, device):
     return results
 
 
-def run_kfold_cross_validation(config, device):
+def run_kfold_cross_validation(config: Config, device):
     logger.info(f"\n{'=' * 60}")
     logger.info("K-FOLD CROSS-VALIDATION")
     logger.info(f"{'=' * 60}")
@@ -149,7 +150,7 @@ def run_kfold_cross_validation(config, device):
     logger.info(f"Batch size: {config.data.batch_size}")
 
     folds = create_kfold_splits(
-        data_dir=str(config.data.data_dir),
+        data_dir=str(config.paths.data_dir),
         n_folds=config.data.n_folds
     )
 

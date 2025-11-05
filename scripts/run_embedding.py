@@ -48,9 +48,9 @@ if __name__ == '__main__':
     else:
         annotations_path = args.annotations
 
-    har_extractor = get_har_embeddings_extractor(config.embedding)
+    har_extractor = get_har_embeddings_extractor(config)
     with PenaltyKickPipeline(args.config, har_extractor, output_dir) as extractor:
-        results = extractor.process_dataset_from_csv(annotations_path, config.paths.video_dir)
+        results = extractor.process_dataset_from_csv(annotations_path, config.paths.videos_dir)
 
     logger.info(f"\nProcessed: {len(results['successful'])}/{len(results['successful']) + len(results['failed'])}")
     if results['failed']:
