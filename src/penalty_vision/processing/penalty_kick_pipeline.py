@@ -4,7 +4,7 @@ from typing import Dict, List, Optional
 import numpy as np
 import pandas as pd
 
-from penalty_vision.processing.har_embedding_extractor import HAREmbeddingExtractor
+from penalty_vision.embeddings.har_embedding_extractor import HAREmbeddingExtractor
 from penalty_vision.processing.penalty_kick_video_analyzer import PenaltyKickVideoAnalyzer
 from penalty_vision.processing.phase_frame_sampler import PhaseFrameSampler
 from penalty_vision.utils import logger
