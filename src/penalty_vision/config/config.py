@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Any
+from typing import Dict, Any, Literal, Optional
 
 import yaml
 
@@ -54,6 +54,17 @@ class AugmentationConfig:
 
 
 @dataclass
+class EmbeddingConfig:
+    extractor_type: Literal["mean", "total"] = "mean"
+    num_frames: int = 16
+    batch_size: int = 8
+    device: str = "cuda"
+    stride: Optional[int] = 8
+    running_clips: Optional[int] = 2
+    kicking_clips: Optional[int] = 1
+
+
+@dataclass
 class PathConfig:
     data_yaml: str = ""
     runs_dir: str = "runs"
@@ -65,6 +76,7 @@ class PathConfig:
 @dataclass
 class Config:
     model: ModelConfig = field(default_factory=ModelConfig)
+    embedding: EmbeddingConfig = field(default_factory=EmbeddingConfig)
     detection: DetectionConfig = field(default_factory=DetectionConfig)
     tracking: TrackingConfig = field(default_factory=TrackingConfig)
     classes: ClassConfig = field(default_factory=ClassConfig)
@@ -88,6 +100,7 @@ class Config:
 
         return cls(
             model=ModelConfig(**data.get('model', {})),
+            embedding=EmbeddingConfig(**data.get('embedding', {})),
             detection=DetectionConfig(**data.get('detection', {})),
             tracking=TrackingConfig(**data.get('tracking', {})),
             classes=ClassConfig(**data.get('classes', {})),

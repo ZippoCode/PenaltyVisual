@@ -22,7 +22,7 @@ class PenaltyKickClassifier(nn.Module):
         )
 
         self.running_branch = nn.Sequential(
-            nn.Linear(embedding_size, hidden_size),
+            nn.Linear(embedding_size * 2, hidden_size),
             nn.LayerNorm(hidden_size)
         )
 
@@ -45,13 +45,13 @@ class PenaltyKickClassifier(nn.Module):
         )
 
     def forward(self, running_embeddings, kicking_embeddings, metadata):
-        if running_embeddings.dim() == 3:
-            running_embeddings = running_embeddings.squeeze(1)
-        if kicking_embeddings.dim() == 3:
-            kicking_embeddings = kicking_embeddings.squeeze(1)
+        batch_size = running_embeddings.shape[0]
+        running_embeddings = running_embeddings.view(batch_size, -1)
+        kicking_embeddings = kicking_embeddings.view(batch_size, -1)
 
-        kicking_features = self.kicking_branch(kicking_embeddings)
         running_features = self.running_branch(running_embeddings)
+        kicking_features = self.kicking_branch(kicking_embeddings)
+
         metadata_features = self.metadata_dense(metadata)
 
         combined = torch.cat([

@@ -135,9 +135,9 @@ def main():
         early_stopping_patience=config.training.early_stopping_patience
     )
 
-    logger.info(f"\nTraining finished! Best validation accuracy: {best_accuracy:.4f}")
+    logger.info(f"Training finished! Best validation accuracy: {best_accuracy:.4f}")
 
-    logger.info("\n" + "=" * 50)
+    logger.info("=" * 50)
     logger.info("Evaluating on test set...")
     logger.info("=" * 50)
 
