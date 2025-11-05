@@ -2,8 +2,10 @@ import argparse
 import warnings
 from pathlib import Path
 
+from polars import Config
+from pyparsing import C
 import torch
-from penalty_vision.config.training_config import get_training_config
+from penalty_vision.config.config import Config
 from penalty_vision.dataset.dataloaders import create_dataloaders
 from penalty_vision.models.losses import get_loss_function
 from penalty_vision.models.metrics import MetricsCalculator
@@ -22,14 +24,14 @@ def main():
     parser.add_argument('--config', type=Path, help='Path to config YAML file')
     args = parser.parse_args()
 
-    config = get_training_config(args.config)
+    config = Config.from_yaml(args.config)
     device = torch.device(config.device)
     logger.info(f"Using device: {device}")
 
     set_seed(config.seed)
 
     train_loader, val_loader, test_loader, dataset_info = create_dataloaders(
-        data_dir=str(config.data.data_dir),
+        data_dir=str(config.paths.embeddings_dir),
         batch_size=config.data.batch_size,
         train_size=config.data.train_split,
         val_size=config.data.val_split,
@@ -65,6 +67,8 @@ def main():
 
     model = PenaltyKickClassifier(
         embedding_size=config.model.input_size,
+        running_num_clips=config.embedding.running_clips,
+        kicking_num_clips=config.embedding.kicking_clips,
         hidden_size=config.model.hidden_size,
         num_classes=config.model.num_classes,
         dropout=config.model.dropout,
@@ -106,7 +110,7 @@ def main():
         scheduler=scheduler,
         metrics_calculator=metrics_calculator,
         device=device,
-        checkpoint_dir=str(config.checkpoint_dir),
+        checkpoint_dir=str(config.paths.checkpoints_dir),
         gradient_clip_val=config.training.gradient_clip_val,
         mixed_precision=config.training.mixed_precision,
         wandb_logger=wandb_logger

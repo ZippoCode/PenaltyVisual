@@ -12,11 +12,6 @@ from penalty_vision.utils import Config, logger
 
 class PenaltyKickVideoAnalyzer:
     def __init__(self, config_path: str):
-        self.config = Config.from_yaml(config_path)
-
-        self.output_dir = Path(self.config.paths.output)
-        self.output_dir.mkdir(parents=True, exist_ok=True)
-
         self.player_detector = ObjectDetector(config_path=config_path)
         self.player_tracker = PlayerTracker(self.player_detector)
         self.ball_tracker = BallTracker(self.player_detector)

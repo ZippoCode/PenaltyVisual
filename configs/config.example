@@ -1,0 +1,84 @@
+experiment_name: penalty_visual
+seed: 42
+device: cuda
+save_best_only: true
+save_every_n_epochs: 10
+debug: false
+
+paths:
+  project_root: "/path/to/PenaltyVisual"
+  data_dir: "/path/to/PenaltyVisual/data"
+  embeddings_dir: "/path/to/PenaltyVisual/data/embeddings_dir"
+  frames_dir: "/path/to/PenaltyVisual/data/penalty_frames"
+  videos_dir: "/path/to/PenaltyVisual/data/penalty_clips"
+  checkpoints_dir: "/path/to/PenaltyVisual/checkpoints"
+  logs_dir: "/path/to/PenaltyVisual/logs"
+  output_dir: "/path/to/PenaltyVisual/output"
+  configs_dir: "/path/to/PenaltyVisual/configs"
+
+yolo:
+  weights: "/path/to/weights.pt"
+  fallback_weights: "yolo11n.pt"
+  imgsz: 640
+  confidence: 0.25
+  iou_threshold: 0.45
+  max_detections: 300
+  classes:
+    ball: 0
+    kicker: 1
+
+tracking:
+  tracker_config: "bytetrack.yaml"
+  persist: true
+  track_high_thresh: 0.6
+  track_low_thresh: 0.2
+  new_track_thresh: 0.7
+  track_buffer: 30
+  match_thresh: 0.8
+  fuse_score: true
+
+embedding:
+  extractor_type: "mean"
+  num_frames: 16
+  batch_size: 8
+  running_clips: 2
+  kicking_clips: 1
+  stride: 8
+
+model:
+  input_size: 768
+  num_classes: 3
+  hidden_size: 256
+  num_layers: 2
+  dropout: 0.3
+  bidirectional: true
+  metadata_size: 16
+
+data:
+  label_field: side
+  batch_size: 32
+  num_workers: 4
+  pin_memory: true
+  train_split: 0.7
+  val_split: 0.15
+  test_split: 0.15
+  n_folds: 10
+
+training:
+  num_epochs: 100
+  learning_rate: 0.0001
+  weight_decay: 0.0001
+  optimizer: adam
+  scheduler: reduce
+  scheduler_patience: 10
+  scheduler_factor: 0.5
+  early_stopping_patience: 15
+  gradient_clip_val: 1.0
+  mixed_precision: false
+
+loss:
+  use_class_weights: true
+  focal_loss: false
+  focal_gamma: 2.0
+  focal_alpha: null
+  label_smoothing: 0.1

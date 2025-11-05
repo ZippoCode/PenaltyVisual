@@ -228,6 +228,7 @@ yolo11m.pt
 add_ssh.sh
 
 # Config files
+configs/config.yaml
 configs/embeddings.yaml
 configs/training.yaml
 configs/training_yolo.yaml
