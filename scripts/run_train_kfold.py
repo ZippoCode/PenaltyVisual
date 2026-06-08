@@ -12,7 +12,7 @@ from penalty_vision.dataset.dataset_utils import create_kfold_splits
 from penalty_vision.models.losses import get_loss_function
 from penalty_vision.models.metrics import MetricsCalculator
 from penalty_vision.models.optimizer import get_optimizer, get_scheduler
-from penalty_vision.models.two_stream_lstm import TwoStreamLSTM
+from penalty_vision.models.two_stream_classifier import PenaltyKickClassifier
 from penalty_vision.training.trainer import Trainer
 from penalty_vision.utils.logger import logger
 from penalty_vision.utils.seed import set_seed
@@ -53,8 +53,8 @@ def train_single_fold(fold_idx, fold_data, config, device):
         }
     )
 
-    model = TwoStreamLSTM(
-        input_size=config.model.input_size,
+    model = PenaltyKickClassifier(
+        embedding_size=config.model.input_size,
         hidden_size=config.model.hidden_size,
         num_classes=config.model.num_classes,
         dropout=config.model.dropout,
@@ -114,9 +114,10 @@ def train_single_fold(fold_idx, fold_data, config, device):
         early_stopping_patience=config.training.early_stopping_patience
     )
 
-    best_checkpoint = fold_checkpoint_dir / "best_model.pt"
+    best_checkpoint = fold_checkpoint_dir / "best_model.pth"
     if best_checkpoint.exists():
-        model.load_state_dict(torch.load(best_checkpoint, map_location=device, weights_only=False))
+        checkpoint = torch.load(best_checkpoint, map_location=device, weights_only=False)
+        model.load_state_dict(checkpoint['model_state_dict'])
 
     test_metrics = trainer.evaluate(test_loader, phase='test')
 
