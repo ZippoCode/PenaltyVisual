@@ -2,8 +2,6 @@ import argparse
 import warnings
 from pathlib import Path
 
-from polars import Config
-from pyparsing import C
 import torch
 from penalty_vision.config.config import Config
 from penalty_vision.dataset.dataloaders import create_dataloaders
@@ -145,7 +143,7 @@ def main():
     logger.info("Evaluating on test set...")
     logger.info("=" * 50)
 
-    checkpoint_path = Path(config.checkpoint_dir) / "best_model.pth"
+    checkpoint_path = Path(config.paths.checkpoints_dir) / "best_model.pth"
     if checkpoint_path.exists():
         logger.info(f"Loading best model from {checkpoint_path}")
         checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
