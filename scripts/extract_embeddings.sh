@@ -4,7 +4,7 @@ set -e
 
 CONFIG_FILE="configs/config.yaml"
 ANNOTATION_FILE="data/annotations.csv"
-OUTPUT_DIR="data/embeddings_mean"
+OUTPUT_DIR="data/embeddings_crop"
 
 echo "=========================================="
 echo "Running Embedding Extraction"

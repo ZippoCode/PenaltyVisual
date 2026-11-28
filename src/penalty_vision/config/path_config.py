@@ -7,6 +7,7 @@ class PathConfig:
     project_root: Path = field(default_factory=lambda: Path("/path/to/PenaltyVisual"))
     data_dir: Optional[Path] = None
     embeddings_dir: Optional[Path] = None
+    model_inputs_dir: Optional[Path] = None
     frames_dir: Optional[Path] = None
     videos_dir: Optional[Path] = None
     checkpoints_dir: Optional[Path] = None
@@ -19,6 +20,8 @@ class PathConfig:
             self.data_dir = self.project_root / "data"
         if self.embeddings_dir is None:
             self.embeddings_dir = self.data_dir / "embeddings_mean"
+        if self.model_inputs_dir is None:
+            self.model_inputs_dir = self.data_dir / "model_inputs"
         if self.frames_dir is None:
             self.frames_dir = self.data_dir / "penalty_frames"
         if self.videos_dir is None:

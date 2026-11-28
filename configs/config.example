@@ -9,6 +9,7 @@ paths:
   project_root: "/path/to/PenaltyVisual"
   data_dir: "/path/to/PenaltyVisual/data"
   embeddings_dir: "/path/to/PenaltyVisual/data/embeddings_dir"
+  model_inputs_dir: "/path/to/PenaltyVisual/data/model_inputs"
   frames_dir: "/path/to/PenaltyVisual/data/penalty_frames"
   videos_dir: "/path/to/PenaltyVisual/data/penalty_clips"
   checkpoints_dir: "/path/to/PenaltyVisual/checkpoints"
@@ -41,8 +42,15 @@ embedding:
   extractor_type: "mean"
   num_frames: 16
   batch_size: 8
-  running_clips: 2
+  running_clips: 1
   kicking_clips: 1
+  runup_frames: 32
+  kick_frames_before: 16
+  kick_frames_after: 0
+  kicker_crop: true
+  crop_scale: 1.5
+  crop_size: 224
+  save_model_inputs: false
   stride: 8
 
 model:
@@ -52,7 +60,7 @@ model:
   num_layers: 2
   dropout: 0.3
   bidirectional: true
-  metadata_size: 16
+  metadata_size: 2
 
 data:
   label_field: side
