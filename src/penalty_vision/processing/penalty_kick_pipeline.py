@@ -8,6 +8,7 @@ from penalty_vision.embeddings.har_embedding_extractor import HAREmbeddingExtrac
 from penalty_vision.processing.penalty_kick_video_analyzer import PenaltyKickVideoAnalyzer
 from penalty_vision.processing.phase_frame_sampler import PhaseFrameSampler
 from penalty_vision.utils import logger
+from penalty_vision.utils.model_input_writer import save_model_inputs
 
 
 class PenaltyKickPipeline:
@@ -21,6 +22,7 @@ class PenaltyKickPipeline:
             exclude_columns: Optional[List[str]] = None
     ):
         self.preprocessor = PenaltyKickVideoAnalyzer(config_path)
+        self.config = self.preprocessor.config
         self.har_extractor = har_extractor
         self.output_dir = output_dir
         self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -36,8 +38,24 @@ class PenaltyKickPipeline:
     def process_single_video(self, video_path: str, metadata: Dict) -> Dict:
         result = self.preprocessor.analyze_video(video_path)
 
+        embedding_config = self.config.embedding
         phase_extractor = PhaseFrameSampler(result['constrained_frames'], result['temporal_segmentation'])
-        phase_frames = phase_extractor.extract_training_frames()
+        phase_frames = phase_extractor.extract_training_frames(
+            n_running=embedding_config.runup_frames,
+            n_kicking=embedding_config.kick_frames_before + embedding_config.kick_frames_after
+        )
+
+        if embedding_config.save_model_inputs:
+            clip_dir = save_model_inputs(
+                output_dir=self.config.paths.model_inputs_dir,
+                video_name=result['video_name'],
+                running_view=self.har_extractor.model_view(phase_frames['running_frames']),
+                kicking_view=self.har_extractor.model_view(phase_frames['kicking_frames']),
+                original_frames=result['frames'],
+                temporal_segmentation=result['temporal_segmentation'],
+                crop_boxes=result['crop_boxes']
+            )
+            logger.info(f"Saved model inputs to {clip_dir}")
 
         embeddings = self.har_extractor.process_penalty_kick(
             phase_frames['running_frames'],

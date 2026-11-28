@@ -1,5 +1,4 @@
 from typing import Dict
-from venv import logger
 
 import numpy as np
 import torch
@@ -36,10 +35,7 @@ class AllHAREmbeddingExtractor(HAREmbeddingExtractor):
             batch_tensors = []
 
             for clip in batch_clips:
-                video_tensor = torch.from_numpy(clip).permute(0, 3, 1, 2).unsqueeze(0)
-                video_tensor = video_tensor.float() / 255.0
-                video_tensor = self.transform(video_tensor)
-                batch_tensors.append(video_tensor)
+                batch_tensors.append(self._prepare_clip_tensor(clip))
 
             batch_tensor = torch.cat(batch_tensors, dim=0).to(self.device)
 
