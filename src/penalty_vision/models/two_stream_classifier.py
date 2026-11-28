@@ -12,7 +12,7 @@ class PenaltyKickClassifier(nn.Module):
             hidden_size=128,
             num_classes=3,
             dropout=0.3,
-            metadata_size=4,
+            metadata_size=2,
             metadata_dense=6
     ):
         super(PenaltyKickClassifier, self).__init__()

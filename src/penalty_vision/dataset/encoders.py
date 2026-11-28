@@ -148,26 +148,11 @@ def encode_run_speed_feature(value: str) -> np.ndarray:
 
 
 def encode_metadata(metadata: dict) -> np.ndarray:
-    foot = metadata['foot']
-    in_out = metadata['in_out']
-    camera_angle = metadata['camera_angle']
-    player_visibility = metadata['player_visibility']
-    run_speed = metadata['run_speed']
-    fake = metadata['fake']
+    """Encode the metadata used as model input.
 
-    foot_onehot = encode_foot_feature(foot)
-    in_out_onehot = encode_in_out_feature(in_out)
-    camera_angle_onehot = encode_camera_angle_feature(camera_angle)
-    player_visibility_onehot = encode_player_visibility_feature(player_visibility)
-    run_speed_onehot = encode_run_speed_feature(run_speed)
-    fake_onehot = encode_fake_feature(fake)
-
-    encoded_metadata = np.concatenate([
-        foot_onehot,
-        in_out_onehot,
-        camera_angle_onehot,
-        player_visibility_onehot,
-        run_speed_onehot,
-        fake_onehot,
-    ])
-    return encoded_metadata
+    Only the kicker's foot is used: it is known before the kick and available
+    at inference time. The other annotated fields (in_out, camera_angle,
+    player_visibility, run_speed, fake) are either known only after the kick
+    or require manual annotation, so they are kept for error analysis only.
+    """
+    return encode_foot_feature(metadata['foot'])
