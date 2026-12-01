@@ -232,3 +232,6 @@ configs/config.yaml
 configs/embeddings.yaml
 configs/training.yaml
 configs/training_yolo.yaml
+
+# Mac Files
+.DS_Store

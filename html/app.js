@@ -7,12 +7,36 @@ let currentData = {};
 let csvFileHandle = null;
 let currentFilter = { field: '', value: '' };
 
+// Duration of one video frame in seconds; estimated per video while it plays (25 fps until then).
+const DEFAULT_FRAME_DURATION = 1 / 25;
+let frameDuration = DEFAULT_FRAME_DURATION;
+let frameTrackingToken = 0;
+
+const BASE_REQUIRED_FIELDS = ['camera_angle', 'player_visibility', 'foot', 'run_speed', 'fake',
+    'in_out', 'side', 'height', 'contact_time'];
+
+function requiredFields() {
+    return currentData.in_out === 'in' ? [...BASE_REQUIRED_FIELDS, 'saved'] : BASE_REQUIRED_FIELDS;
+}
+
 // Initialize event listeners when DOM is loaded
 document.addEventListener('DOMContentLoaded', () => {
     initializeEventListeners();
 });
 
 function initializeEventListeners() {
+    const videoPlayer = document.getElementById('videoPlayer');
+    videoPlayer.addEventListener('timeupdate', updateTimeInfo);
+    videoPlayer.addEventListener('seeked', updateTimeInfo);
+
+    // Keyboard shortcuts: "," / "." step one frame, "c" marks the contact frame
+    document.addEventListener('keydown', (e) => {
+        if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+        if (e.key === ',') stepFrame(-1);
+        else if (e.key === '.') stepFrame(1);
+        else if (e.key === 'c' || e.key === 'C') markContact();
+    });
+
     // CSV input handler
     document.getElementById('csvInput').addEventListener('change', handleCSVLoad);
 
@@ -109,7 +133,8 @@ async function handleCSVLoad(e) {
                 camera_angle: parts[6],
                 player_visibility: parts[7],
                 run_speed: parts[8],
-                fake: parts[9]
+                fake: parts[9],
+                contact_time: parts[10] || ''
             };
             annotations.push(annotation);
             annotationMap[parts[0]] = annotation;
@@ -209,7 +234,9 @@ function loadVideo(index) {
     const video = videos[currentIndex];
     const url = URL.createObjectURL(video);
     const videoPlayer = document.getElementById('videoPlayer');
+    videoPlayer.muted = true;
     videoPlayer.src = url;
+    trackFrameDuration(videoPlayer);
 
     videoPlayer.onloadeddata = () => {
         videoPlayer.play();
@@ -258,6 +285,7 @@ function loadAnnotationForCurrentVideo() {
             document.getElementById('savedGroup').style.display = 'block';
         }
 
+        updateContactInfo();
         updateSummary();
     }
 }
@@ -268,13 +296,69 @@ function resetForm() {
     document.querySelectorAll('.grid-cell').forEach(c => c.classList.remove('active'));
     document.getElementById('savedGroup').style.display = 'none';
     document.getElementById('summary').style.display = 'none';
+    updateContactInfo();
+}
+
+// Estimate the frame duration from consecutive presented frames (median of a few deltas).
+function trackFrameDuration(video) {
+    frameDuration = DEFAULT_FRAME_DURATION;
+    const token = ++frameTrackingToken;
+    if (!('requestVideoFrameCallback' in HTMLVideoElement.prototype)) return;
+
+    const deltas = [];
+    let last = null;
+    const onFrame = (now, meta) => {
+        if (token !== frameTrackingToken) return;
+        if (last && meta.presentedFrames - last.presentedFrames === 1) {
+            const delta = meta.mediaTime - last.mediaTime;
+            if (delta > 0) deltas.push(delta);
+        }
+        if (deltas.length >= 10) {
+            deltas.sort((a, b) => a - b);
+            frameDuration = deltas[Math.floor(deltas.length / 2)];
+            return;
+        }
+        last = meta;
+        video.requestVideoFrameCallback(onFrame);
+    };
+    video.requestVideoFrameCallback(onFrame);
+}
+
+function stepFrame(direction) {
+    const video = document.getElementById('videoPlayer');
+    if (!video.src) return;
+    video.pause();
+    const target = video.currentTime + direction * frameDuration;
+    video.currentTime = Math.min(Math.max(0, target), video.duration || target);
+}
+
+// Store the foot-ball contact as a time in seconds; the frame index is computed
+// later in Python from the video's real fps (round(contact_time * fps)).
+function markContact() {
+    const video = document.getElementById('videoPlayer');
+    if (!video.src || !videos.length) return;
+    video.pause();
+    currentData.contact_time = video.currentTime.toFixed(3);
+    updateContactInfo();
+    updateSummary();
+}
+
+function updateTimeInfo() {
+    const video = document.getElementById('videoPlayer');
+    const fps = Math.round(1 / frameDuration);
+    document.getElementById('timeInfo').textContent =
+        `t = ${video.currentTime.toFixed(3)} s (~frame ${Math.round(video.currentTime * fps)} @ ${fps} fps)`;
+}
+
+function updateContactInfo() {
+    const info = document.getElementById('contactInfo');
+    info.textContent = currentData.contact_time
+        ? `Contact: ${currentData.contact_time} s`
+        : 'Contact: not marked';
 }
 
 function updateSummary() {
-    const required = ['camera_angle', 'player_visibility', 'foot', 'run_speed', 'fake', 'in_out', 'side', 'height'];
-    if (currentData.in_out === 'in') required.push('saved');
-
-    const allFilled = required.every(f => currentData[f]);
+    const allFilled = requiredFields().every(f => currentData[f]);
 
     if (allFilled) {
         const summary = document.getElementById('summary');
@@ -288,16 +372,16 @@ function updateSummary() {
             <div class="summary-row"><span>Position:</span><span>${currentData.side}-${currentData.height}</span></div>
             <div class="summary-row"><span>Result:</span><span>${currentData.in_out}</span></div>
             <div class="summary-row"><span>Saved:</span><span>${currentData.saved}</span></div>
+            <div class="summary-row"><span>Contact:</span><span>${currentData.contact_time} s</span></div>
         `;
     }
 }
 
 function saveAnnotation() {
-    const required = ['camera_angle', 'player_visibility', 'foot', 'run_speed', 'fake', 'in_out', 'side', 'height'];
-    if (currentData.in_out === 'in') required.push('saved');
-
-    if (!required.every(f => currentData[f])) {
-        alert('Please complete all fields!');
+    if (!requiredFields().every(f => currentData[f])) {
+        alert(currentData.contact_time
+            ? 'Please complete all fields!'
+            : 'Please complete all fields and mark the foot-ball contact (📍 or C)!');
         return;
     }
 
@@ -315,7 +399,7 @@ function saveAnnotation() {
 
 function exportCSV() {
     const headers = ['video_file', 'foot', 'side', 'height', 'in_out', 'saved',
-        'camera_angle', 'player_visibility', 'run_speed', 'fake'];
+        'camera_angle', 'player_visibility', 'run_speed', 'fake', 'contact_time'];
 
     let csv = headers.join(',') + '\n';
     annotations.forEach(a => {
@@ -358,7 +442,7 @@ function goToNextUnannotated() {
         }
     }
 
-    alert('All videos have been annotated!');
+    alert('✅ Annotation saved. There are no unannotated videos left: use "💾 Export CSV" to write the file.');
 }
 
 function playVideo() {

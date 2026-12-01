@@ -52,7 +52,7 @@
 
             <div class="video-section">
                 <div class="video-container">
-                    <video id="videoPlayer" controls loop></video>
+                    <video id="videoPlayer" controls loop muted></video>
                 </div>
                 <div class="controls">
                     <button class="btn btn-secondary" onclick="playVideo()">▶️ Play</button>
@@ -60,6 +60,13 @@
                     <label style="display: flex; align-items: center; gap: 5px; font-size: 12px;">
                         <input type="checkbox" id="loopCheckbox" checked> 🔁 Loop
                     </label>
+                </div>
+                <div class="controls">
+                    <button class="btn btn-secondary" onclick="stepFrame(-1)" title="Previous frame (,)">⏮️ -1 frame</button>
+                    <button class="btn btn-secondary" onclick="stepFrame(1)" title="Next frame (.)">+1 frame ⏭️</button>
+                    <button class="btn btn-primary" onclick="markContact()" title="Mark foot-ball contact (C)">📍 Mark contact</button>
+                    <span id="timeInfo" style="font-size: 12px;">t = 0.000 s</span>
+                    <span id="contactInfo" style="font-size: 12px; font-weight: bold;">Contact: not marked</span>
                 </div>
                 <div class="summary" id="summary" style="display:none;"></div>
             </div>
