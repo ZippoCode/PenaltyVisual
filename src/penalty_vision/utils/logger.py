@@ -32,4 +32,4 @@ class Logger:
         return self.logger
 
 
-logger = Logger("PenaltyVision").get_logger()
+logger = Logger("PenaltyVisual").get_logger()
