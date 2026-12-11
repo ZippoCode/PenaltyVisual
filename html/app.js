@@ -13,7 +13,7 @@ let frameDuration = DEFAULT_FRAME_DURATION;
 let frameTrackingToken = 0;
 
 const BASE_REQUIRED_FIELDS = ['camera_angle', 'player_visibility', 'foot', 'run_speed', 'fake',
-    'in_out', 'side', 'height', 'contact_time'];
+    'in_out', 'side', 'height'];  // contact_time is optional: it can be marked in a later pass
 
 function requiredFields() {
     return currentData.in_out === 'in' ? [...BASE_REQUIRED_FIELDS, 'saved'] : BASE_REQUIRED_FIELDS;
@@ -70,9 +70,9 @@ function handleFilterFieldChange(e) {
     const field = e.target.value;
     const valueSelect = document.getElementById('filterValue');
 
-    if (!field) {
+    if (!field || field === '__unannotated') {
         valueSelect.style.display = 'none';
-        currentFilter = { field: '', value: '' };
+        currentFilter = { field, value: '' };
         updateVideoList();
         return;
     }
@@ -185,7 +185,9 @@ function updateVideoList() {
 
     // Filter videos
     let filteredVideos = videos;
-    if (currentFilter.field && currentFilter.value) {
+    if (currentFilter.field === '__unannotated') {
+        filteredVideos = videos.filter(video => !annotationMap[video.name]);
+    } else if (currentFilter.field && currentFilter.value) {
         filteredVideos = videos.filter(video => {
             const annotation = annotationMap[video.name];
             return annotation && annotation[currentFilter.field] === currentFilter.value;
@@ -222,7 +224,7 @@ function updateVideoList() {
     });
 
     const annotated = videos.filter(v => annotationMap[v.name]).length;
-    const filterInfo = currentFilter.field && currentFilter.value
+    const filterInfo = filteredVideos !== videos
         ? ` | Filtered: ${filteredVideos.length}`
         : '';
     document.getElementById('progress').textContent =
@@ -372,16 +374,14 @@ function updateSummary() {
             <div class="summary-row"><span>Position:</span><span>${currentData.side}-${currentData.height}</span></div>
             <div class="summary-row"><span>Result:</span><span>${currentData.in_out}</span></div>
             <div class="summary-row"><span>Saved:</span><span>${currentData.saved}</span></div>
-            <div class="summary-row"><span>Contact:</span><span>${currentData.contact_time} s</span></div>
+            <div class="summary-row"><span>Contact:</span><span>${currentData.contact_time ? currentData.contact_time + ' s' : 'not marked'}</span></div>
         `;
     }
 }
 
 function saveAnnotation() {
     if (!requiredFields().every(f => currentData[f])) {
-        alert(currentData.contact_time
-            ? 'Please complete all fields!'
-            : 'Please complete all fields and mark the foot-ball contact (📍 or C)!');
+        alert('Please complete all fields!');
         return;
     }
 
