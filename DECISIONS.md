@@ -61,3 +61,38 @@
 ## 2026-11-28 — Dove si tiene traccia del lavoro
 
 - **Decisione:** Todoist contiene solo la roadmap (cosa fare e in che ordine). Le decisioni e lo stato del lavoro stanno in questo file, versionato su GitHub, così sono visibili da ogni macchina (es. il server GPU).
+
+## 2026-12-02 — Dataset ampliato e pulizia: si spostano i file, non si cancellano
+
+- **Decisione:** il dataset passa da 383 a 669 clip (circa 286 annotate a mano in passato e recuperate). Durante la pulizia le clip scartate vengono **spostate** fuori da `data/penalty_clips/`, mai cancellate, e il CSV viene salvato prima di ogni modifica (`data/annotations_backup_20261202.csv`).
+- **Alternative:** cancellare direttamente clip e righe del CSV.
+- **Motivazione:** `penalty_clips/` e `annotations.csv` non si possono rigenerare (vedi "Dati da preservare"); spostare permette di tornare indietro.
+
+## 2026-12-02 — Duplicati rimossi e penalty_427 divisa in due
+
+- **Decisione:** 13 clip duplicate spostate in `data/removed_duplicates/` (elenco e clip tenuta in `data/removed_duplicates.txt`). Fra annotazioni discordanti di due duplicati si tiene quella verificata a vista (es. 242 tenuta, 192 rimossa). `penalty_427` conteneva due rigori: ora contiene solo il primo (frame 0–109) e il secondo (frame 110–214) occupa lo slot libero `penalty_181`. Originale in `data/replaced_originals/`.
+- **Alternative:** tenere i duplicati; scartare la 427 intera.
+- **Motivazione:** un duplicato può finire sia in train sia in test e gonfiare i risultati (leakage). Il controllo automatico (dHash del frame centrale) ne ha trovati quasi tutti; il caso 192/242 è emerso solo dal controllo degli stacchi, quindi il controllo per hash da solo non basta.
+- **Stato:** 657 clip in `data/penalty_clips/`. Restano da fare: annotare la 181, ricontrollare la riga della 427, riempire gli slot liberi (192, 232–241, 243) con clip nuove.
+
+## 2026-12-02 — Stacchi di inquadratura: gestirli nella pipeline, non tagliando i video
+
+- **Decisione:** gli stacchi a metà clip (elenco in `data/scene_cuts.txt`) non si correggono modificando i video, ma nella pipeline: si useranno solo i frame dopo l'ultimo stacco prima del calcio. Da implementare.
+- **Alternative:** tagliare a mano le clip con ffmpeg.
+- **Motivazione:** tagliare i video tocca dati non rigenerabili e va rifatto per ogni clip nuova; una regola nella pipeline vale per tutte. Trovati: 16 clip con un primo piano prima del rigore (gruppo A), 7 con la fine del rigore precedente (gruppo B), 3 con un possibile replay dopo il tiro da verificare a vista (027, 035, 441). Gli stacchi nei primi o ultimi ~15 frame (52 clip) sono dissolvenze, probabilmente innocue, non verificate a vista.
+
+## 2026-12-02 — Annotatore: contatto facoltativo, filtro "Not annotated", video muto
+
+- **Decisione:** in `html/` l'annotatore ha i pulsanti ±1 frame e "Mark contact", che salva l'istante del contatto piede–pallone in secondi nella colonna `contact_time` (in Python: frame = round(t × fps)). Il contatto è **facoltativo**. Aggiunti il filtro "Not annotated" e il video muto di default.
+- **Alternative:** contatto obbligatorio per salvare; salvare il numero di frame invece dei secondi.
+- **Motivazione:** il contatto obbligatorio bloccava la revisione delle clip già annotate; si segnerà in un secondo passaggio. Il browser lavora in secondi e non conosce in modo affidabile il numero di frame, quindi la conversione si fa in Python dove l'fps del video è noto.
+
+## 2026-12-11 — README: risultati propri separati da quelli del paper
+
+- **Decisione:** la sezione "Results" del README riporta solo risultati misurati in questo repo (383 clip, split 70/15/15, 43,1% contro ~45% della classe maggioritaria). La tabella del paper di riferimento (Freire-Obregón et al., arXiv:2507.12617) è in una sezione separata "Reference results", con citazione completa. Sistemate anche le parti superate: classificazione a 3 classi, metadata solo `foot`, crop sul tiratore, struttura del progetto, `pip install -e .`, k-fold segnalata come non funzionante.
+- **Motivazione:** prima il README presentava i numeri del paper come se fossero del progetto. I numeri si aggiornano solo dopo un nuovo training sul dataset pulito.
+
+## 2026-12-11 — Nome del progetto: PenaltyVisual
+
+- **Decisione:** il nome del progetto è PenaltyVisual, come il repository GitHub. Il pacchetto Python passa da `penalty_vision` a `penalty_visual` (cartella `src/penalty_visual/`); dopo un `git pull` serve `pip install -e .`.
+- **Eccezione:** il workspace Roboflow `penaltyvision` in `scripts/build_dataset/download_dataset.py` resta com'è finché non viene rinominato sul sito, altrimenti il download si rompe. I vecchi log restano con il vecchio nome.
