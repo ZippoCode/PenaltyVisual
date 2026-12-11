@@ -1,9 +1,9 @@
 import argparse
 
 from pathlib import Path
-from penalty_vision.processing.penalty_kick_video_analyzer import PenaltyKickVideoAnalyzer
-from penalty_vision.processing.phase_frame_sampler import PhaseFrameSampler
-from penalty_vision.utils.ioutils import save_frames
+from penalty_visual.processing.penalty_kick_video_analyzer import PenaltyKickVideoAnalyzer
+from penalty_visual.processing.phase_frame_sampler import PhaseFrameSampler
+from penalty_visual.utils.ioutils import save_frames
 
 
 def extract_and_save_penalty_frames(video_path, config_path, output_dir):

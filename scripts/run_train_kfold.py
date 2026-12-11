@@ -5,18 +5,18 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from penalty_vision.config.config import Config
-from penalty_vision.config.training_config import get_training_config
-from penalty_vision.dataset.dataloaders import create_dataloaders_from_fold
-from penalty_vision.dataset.dataset_utils import create_kfold_splits
-from penalty_vision.models.losses import get_loss_function
-from penalty_vision.models.metrics import MetricsCalculator
-from penalty_vision.models.optimizer import get_optimizer, get_scheduler
-from penalty_vision.models.two_stream_classifier import PenaltyKickClassifier
-from penalty_vision.training.trainer import Trainer
-from penalty_vision.utils.logger import logger
-from penalty_vision.utils.seed import set_seed
-from penalty_vision.utils.wandb_logger import WandBLogger
+from penalty_visual.config.config import Config
+from penalty_visual.config.training_config import get_training_config
+from penalty_visual.dataset.dataloaders import create_dataloaders_from_fold
+from penalty_visual.dataset.dataset_utils import create_kfold_splits
+from penalty_visual.models.losses import get_loss_function
+from penalty_visual.models.metrics import MetricsCalculator
+from penalty_visual.models.optimizer import get_optimizer, get_scheduler
+from penalty_visual.models.two_stream_classifier import PenaltyKickClassifier
+from penalty_visual.training.trainer import Trainer
+from penalty_visual.utils.logger import logger
+from penalty_visual.utils.seed import set_seed
+from penalty_visual.utils.wandb_logger import WandBLogger
 
 warnings.filterwarnings("ignore", category=UserWarning, module="pydantic._internal._generate_schema")
 

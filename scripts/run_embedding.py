@@ -2,11 +2,11 @@ import argparse
 import pandas as pd
 from pathlib import Path
 
-from penalty_vision.embeddings.get_har_embedding_extractor import get_har_embeddings_extractor
-from penalty_vision.processing.penalty_kick_pipeline import PenaltyKickPipeline
-from penalty_vision.utils import Config
-from penalty_vision.utils.ioutils import get_device
-from penalty_vision.utils import logger
+from penalty_visual.embeddings.get_har_embedding_extractor import get_har_embeddings_extractor
+from penalty_visual.processing.penalty_kick_pipeline import PenaltyKickPipeline
+from penalty_visual.utils import Config
+from penalty_visual.utils.ioutils import get_device
+from penalty_visual.utils import logger
 
 
 def get_unprocessed_videos(annotations_path: str, output_dir: Path) -> str:
