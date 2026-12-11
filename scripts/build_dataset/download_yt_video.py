@@ -8,7 +8,7 @@ from typing import Dict
 import yt_dlp
 from yt_dlp.utils import DownloadError
 
-from penalty_vision.utils.logger import logger
+from penalty_visual.utils.logger import logger
 
 
 class PenaltyVideoDownloader:

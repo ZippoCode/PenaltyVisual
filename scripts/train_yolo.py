@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 from pathlib import Path
 from ultralytics import YOLO
 
-from penalty_vision.utils import Config, logger
+from penalty_visual.utils import Config, logger
 
 
 def set_seed(seed: int):

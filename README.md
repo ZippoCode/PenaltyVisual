@@ -108,7 +108,7 @@ Penalty clip
 python -m venv venv
 source venv/bin/activate        # Windows: .\venv\Scripts\activate
 pip install -r requirements.txt
-pip install -e .               # makes the penalty_vision package importable by the scripts
+pip install -e .               # makes the penalty_visual package importable by the scripts
 ```
 
 Install PyTorch separately (choose based on your CUDA version):
@@ -179,7 +179,7 @@ PenaltyVisual/
 │   ├── run_train_kfold.py               # Stage 3: 10-fold cross-validation (not working yet)
 │   ├── train_yolo.py                    # Fine-tune YOLO on ball / player
 │   └── build_dataset/                   # Helpers used to collect and label the clips
-├── src/penalty_vision/
+├── src/penalty_visual/
 │   ├── detection/                       # YOLO detector, kick-frame detector, pose
 │   ├── tracking/                        # Ball and player tracking
 │   ├── processing/

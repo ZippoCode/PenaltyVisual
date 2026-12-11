@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 
 [project]
-name = "penalty_vision"
+name = "penalty_visual"
 version = "0.0.1"
 authors = [
   { name="Salvatore Prochilo", email="prochilo.salvatore@gmail.com" },
