@@ -1,4 +1,4 @@
-# Registro decisioni — PenaltyVision
+# Registro decisioni — PenaltyVisual
 
 ## 2026-11-28 — Approccio: embedding MViTv2 + MLP (non pose + LSTM)
 

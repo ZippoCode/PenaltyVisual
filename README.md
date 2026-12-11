@@ -2,20 +2,42 @@
 
 > Predicting soccer penalty kick direction from pre-kick player movements using Human Action Recognition embeddings and deep learning.
 
-<!-- Replace with a real GIF once generated: output/running + output/kicking frames -->
-![Demo](docs/assets/demo.gif)
+![Pre-processing output](docs/assets/demo.gif)
+
+*Output of the pre-processing stage on one clip: static background with only the moving kicker kept (48 frames).*
 
 ---
 
 ## What it does
 
-Given a video clip of a penalty kick, the system predicts whether the shot will go **left** or **right** — using only the kicker's body movements during the run-up, before the ball is ever touched.
+Given a video clip of a penalty kick, the system predicts whether the shot will go **left**, **center** or **right** (from the goalkeeper's point of view) — using only the kicker's body movements during the run-up, before the ball is ever touched.
 
 ---
 
 ## Results
 
-Binary classification (left / right), 10-fold cross-validation on 640 clips:
+**Status: work in progress. The current model does not beat a majority-class baseline.**
+
+- Dataset used for these numbers: 383 manually annotated penalty clips (382 usable), 3 classes (left / center / right). The dataset has since grown to 657 clips (see Next steps); the model has not been retrained on it yet.
+- Protocol: single stratified split, 70 / 15 / 15 (267 train, 57 val, 58 test).
+
+| Setup | Test accuracy | F1 (macro) |
+|---|---|---|
+| Majority class ("always right") | ~45% | – |
+| Full-frame embeddings | 43.1% | 40.3% |
+| Kicker-centred crop embeddings | 43.1% | 30.3% |
+
+**Limitations.** The dataset is small and the test set has only 58 clips, so these numbers are noisy; the result is at chance level.
+
+**Next steps.** Finish cleaning the extended dataset (657 clips), regenerate the embeddings and retrain, evaluate with 10-fold cross-validation against simple baselines, and analyse errors per class.
+
+---
+
+## Reference results (reported in Freire-Obregón et al., 2025)
+
+The numbers below are **not produced by this repository**. They are reported in the paper this project builds on, obtained on the authors' own dataset (640 clips, 10-fold cross-validation).
+
+Binary classification (left / right), excerpt of Table 2 in the paper:
 
 | Model | Accuracy | Precision | Recall | F1-Score |
 |---|---|---|---|---|
@@ -26,7 +48,9 @@ Binary classification (left / right), 10-fold cross-validation on 640 clips:
 | MViTv1 CONV | 61.8% | 58.4% | 58.1% | 58.2% |
 | **MViTv2 S** | **63.9%** | **64.9%** | **60.2%** | **62.5%** |
 
-The best model (MViTv2 S) outperforms real goalkeepers by ~10 percentage points on accuracy.
+Three classes (left / center / right), from Table 1 in the paper: MViTv2 S reaches 51.6% accuracy, with the most frequent class at 47.3% of the dataset.
+
+> D. Freire-Obregón, O. J. Santana, J. Lorenzo-Navarro, D. Hernández-Sosa, M. Castrillón-Santana. *Predicting Soccer Penalty Kick Direction Using Human Action Recognition*. arXiv:2507.12617, 2025. https://arxiv.org/abs/2507.12617
 
 ---
 
@@ -35,42 +59,44 @@ The best model (MViTv2 S) outperforms real goalkeepers by ~10 percentage points 
 The pipeline has three stages:
 
 ```
-Video clip (48 frames)
+Penalty clip
         │
         ▼
-┌───────────────────────┐
-│  1. Pre-processing    │  ByteTrack isolates the kicker.
-│  Context Constraint   │  Static background + moving kicker only.
-└───────────┬───────────┘
-            │
-     ┌──────┴──────┐
-     ▼             ▼
- Running       Kicking
- (32 frames)   (16 frames)
-     │             │
-     ▼             ▼
+┌───────────────────────────┐
+│  1. Pre-processing        │  YOLO11n (fine-tuned: ball, player) + ByteTrack.
+│                           │  Kick frame = minimum ball–kicker distance.
+│  Context Constraint       │  Static background + moving kicker only.
+│  Kicker crop              │  Square crop centred on the kicker → 224×224.
+└─────────────┬─────────────┘
+              │
+       ┌──────┴──────┐
+       ▼             ▼
+   Running        Kicking
+   (32 frames)    (16 frames, ending at foot–ball contact)
+       │             │
+       ▼             ▼
 ┌─────────────────────────┐
 │  2. HAR Embedding       │  MViTv2-S (pre-trained on Kinetics-400).
-│  Extraction             │  Overlapping clips → pooling → 768-d vector.
+│  Extraction             │  16-frame clips, stride 8 → average → 768-d vector.
 └─────────────────────────┘
-     │             │
-     ▼             ▼
+       │             │
+       ▼             ▼
 ┌─────────────────────────────────────────┐
 │  3. Two-Stream Classifier               │
 │                                         │
 │  Running branch:  Dense/256 → BN → ...  │
 │  Kicking branch:  Dense/256 → BN → ...  │  + Metadata
-│                         │               │  (kicking foot,
-│                    Concatenate          │   pitch side)
+│                         │               │  (kicking foot)
+│                    Concatenate          │
 │                         │               │
 │                    Dense → Output       │
 └─────────────────────────────────────────┘
         │
         ▼
-   LEFT / RIGHT
+   LEFT / CENTER / RIGHT
 ```
 
-**Metadata** used: kicking foot (left/right) and pitch side (left/right) — both available before the kick.
+**Metadata** used: kicking foot (left/right), available before the kick.
 
 ---
 
@@ -82,6 +108,7 @@ Video clip (48 frames)
 python -m venv venv
 source venv/bin/activate        # Windows: .\venv\Scripts\activate
 pip install -r requirements.txt
+pip install -e .               # makes the penalty_vision package importable by the scripts
 ```
 
 Install PyTorch separately (choose based on your CUDA version):
@@ -109,7 +136,7 @@ paths:
   embeddings_dir: "/path/to/save/embeddings"
 
 model:
-  num_classes: 2   # 2 = binary (left/right), 3 = ternary (left/center/right)
+  num_classes: 3   # 3 = left/center/right, 2 = binary (left/right)
 ```
 
 ### 3. Extract embeddings
@@ -123,17 +150,15 @@ python scripts/run_embedding.py \
   --output_dir data/embeddings
 ```
 
-### 4. Train with K-Fold cross-validation
+### 4. Train
 
-```bash
-python scripts/run_train_kfold.py --config configs/config.yaml
-```
-
-Or train with a simple train/val/test split:
+Train with a stratified train/val/test split (70 / 15 / 15):
 
 ```bash
 python scripts/run_train.py --config configs/config.yaml
 ```
+
+> 10-fold cross-validation (`scripts/run_train_kfold.py`) is **not working yet**: the script still refers to functions that no longer exist and is being rewritten.
 
 ---
 
@@ -142,36 +167,38 @@ python scripts/run_train.py --config configs/config.yaml
 ```
 PenaltyVisual/
 ├── configs/
-│   ├── config.yaml              # Main config (paths, model, training)
-│   └── embeddings.yaml          # Embedding extraction config
-├── data/
-│   ├── annotations.csv          # Per-clip metadata and labels
-│   └── embeddings_mean/         # Extracted .npz embedding files
+│   ├── config.example                   # Template for config.yaml (paths, pipeline, model, training)
+│   ├── bytetrack.yaml                   # Tracker settings
+│   └── training_yolo.yaml.example       # YOLO fine-tuning settings
+├── data/                                # Not versioned: clips, annotations.csv, embeddings
+├── docs/assets/                         # Images used in this README
+├── html/                                # Browser tool used to annotate the clips
 ├── scripts/
-│   ├── run_embedding.py         # Stage 1+2: pre-process videos, extract embeddings
-│   ├── run_train.py             # Stage 3: single train/val/test split
-│   └── run_train_kfold.py       # Stage 3: 10-fold cross-validation
+│   ├── run_embedding.py                 # Stage 1+2: pre-process videos, extract embeddings
+│   ├── run_train.py                     # Stage 3: train/val/test split
+│   ├── run_train_kfold.py               # Stage 3: 10-fold cross-validation (not working yet)
+│   ├── train_yolo.py                    # Fine-tune YOLO on ball / player
+│   └── build_dataset/                   # Helpers used to collect and label the clips
 ├── src/penalty_vision/
+│   ├── detection/                       # YOLO detector, kick-frame detector, pose
+│   ├── tracking/                        # Ball and player tracking
 │   ├── processing/
-│   │   ├── context_constraint.py        # ByteTrack isolation + background subtraction
-│   │   ├── phase_frame_sampler.py       # Running (32f) / kicking (16f) segmentation
+│   │   ├── context_constraint.py        # Static background + moving kicker
+│   │   ├── kicker_crop.py               # Square crop centred on the kicker
+│   │   ├── phase_frame_sampler.py       # Running (32f) / kicking (16f) frames
 │   │   └── penalty_kick_pipeline.py     # End-to-end processing pipeline
 │   ├── embeddings/
 │   │   ├── har_embedding_extractor.py   # Base MViTv2-S extractor
-│   │   ├── mean_har_embedding.py        # Average pooling over sliding clips
+│   │   ├── mean_har_embedding.py        # Average over sliding clips
 │   │   └── total_har_embeddings.py      # Multi-clip embedding extractor
 │   ├── models/
 │   │   ├── two_stream_classifier.py     # Two-stream MLP classifier
-│   │   └── losses.py                    # Weighted cross-entropy (handles class imbalance)
-│   ├── dataset/
-│   │   ├── penalty_kick_dataset.py      # PyTorch Dataset for .npz files
-│   │   ├── dataset_utils.py             # Stratified K-Fold splits
-│   │   └── encoders.py                  # Metadata one-hot encoding
-│   └── training/
-│       ├── trainer.py                   # Train/val/test loop with mixed precision
-│       ├── checkpoints.py               # Save/load best model
-│       └── early_stopping.py            # Patience-based early stopping
-├── checkpoints/                         # Saved model weights
+│   │   └── losses.py                    # Weighted cross-entropy (class imbalance)
+│   ├── dataset/                         # PyTorch Dataset, stratified splits, metadata encoding
+│   ├── training/                        # Train/val/test loop, checkpoints, early stopping
+│   ├── config/                          # Typed config sections
+│   └── utils/                           # Logging, drawing, saving model inputs for inspection
+├── checkpoints/                         # Saved model weights (not versioned)
 └── requirements.txt
 ```
 
