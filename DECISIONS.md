@@ -96,3 +96,11 @@
 
 - **Decisione:** il nome del progetto è PenaltyVisual, come il repository GitHub. Il pacchetto Python passa da `penalty_vision` a `penalty_visual` (cartella `src/penalty_visual/`); dopo un `git pull` serve `pip install -e .`.
 - **Eccezione:** il workspace Roboflow `penaltyvision` in `scripts/build_dataset/download_dataset.py` resta com'è finché non viene rinominato sul sito, altrimenti il download si rompe. I vecchi log restano con il vecchio nome.
+
+## 2026-12-14 — Nessuna ripresa TV nel repository pubblico
+
+- **Decisione:** nel repository non si pubblicano fotogrammi delle clip, né come immagini o GIF né negli output salvati dei notebook (si svuotano prima del commit). L'immagine del README è `docs/assets/penalty-replay.svg`, disegnata solo dai rilevamenti. Anche la cronologia git è stata ripulita e il repository GitHub ricreato con lo stesso nome: messaggi, autori e date dei commit sono invariati, gli hash no.
+- **Alternative:** per il README, fotogrammi da un video con licenza libera (Pexels, già usato sul sito); per la cronologia, pulire solo i file attuali oppure chiedere al supporto GitHub di eliminare i vecchi commit.
+- **Motivazione:** le clip sono riprese televisive e non si possono ripubblicare. L'animazione mostra una clip del dataset senza usarne i fotogrammi. Pulire solo i file attuali lasciava le immagini scaricabili dai vecchi commit, anche dopo il force push; ricreare il repository le ha eliminate subito, senza perdite (nessuna stella, fork, issue o pull request).
+- **Conseguenza:** le copie clonate prima di questa data non si aggiornano con `git pull`: servono `git fetch`, `git reset --hard origin/main` e `pip install -e .`. Da quelle copie non si deve fare push, perché riporterebbe online la vecchia cronologia.
+- **Nota:** l'animazione stima il calcio prolungando all'indietro il volo della palla (metodo descritto sul sito), mentre il codice di questo repository usa ancora la distanza minima palla–tiratore. Da valutare se portare qui il nuovo metodo prima di rigenerare gli embedding.
