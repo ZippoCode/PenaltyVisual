@@ -2,9 +2,11 @@
 
 > Predicting soccer penalty kick direction from pre-kick player movements using Human Action Recognition embeddings and deep learning.
 
-![Pre-processing output](docs/assets/demo.gif)
+![Animation of one penalty rebuilt from the detections: the kicker's box runs up to the ball, which then leaves the penalty spot](docs/assets/penalty-replay.svg)
 
-*Output of the pre-processing stage on one clip: static background with only the moving kicker kept (48 frames).*
+*One penalty in 4x slow motion, drawn only from the YOLO11 detections. The clips are TV broadcasts, so no video frames are published here. The kick estimate shown (ball flight extended back to the spot) is described on the project page and is not part of this repository yet: the code here uses the minimum ball–kicker distance.*
+
+Project page: [PenaltyVisual: Penalty Direction Prediction from Kicker Motion](https://salvatoreprochilo.com/projects/penaltyvisual/)
 
 ---
 
