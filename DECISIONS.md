@@ -95,7 +95,7 @@
 ## 2026-12-11 — Nome del progetto: PenaltyVisual
 
 - **Decisione:** il nome del progetto è PenaltyVisual, come il repository GitHub. Il pacchetto Python passa da `penalty_vision` a `penalty_visual` (cartella `src/penalty_visual/`); dopo un `git pull` serve `pip install -e .`.
-- **Eccezione:** il workspace Roboflow `penaltyvision` in `scripts/build_dataset/download_dataset.py` resta com'è finché non viene rinominato sul sito, altrimenti il download si rompe. I vecchi log restano con il vecchio nome.
+- **Eccezione:** il workspace Roboflow `penaltyvision` in `scripts/data/download_dataset.py` resta com'è finché non viene rinominato sul sito, altrimenti il download si rompe. I vecchi log restano con il vecchio nome.
 
 ## 2026-12-14 — Nessuna ripresa TV nel repository pubblico
 
@@ -104,3 +104,15 @@
 - **Motivazione:** le clip sono riprese televisive e non si possono ripubblicare. L'animazione mostra una clip del dataset senza usarne i fotogrammi. Pulire solo i file attuali lasciava le immagini scaricabili dai vecchi commit, anche dopo il force push; ricreare il repository le ha eliminate subito, senza perdite (nessuna stella, fork, issue o pull request).
 - **Conseguenza:** le copie clonate prima di questa data non si aggiornano con `git pull`: servono `git fetch`, `git reset --hard origin/main` e `pip install -e .`. Da quelle copie non si deve fare push, perché riporterebbe online la vecchia cronologia.
 - **Nota:** l'animazione stima il calcio prolungando all'indietro il volo della palla (metodo descritto sul sito), mentre il codice di questo repository usa ancora la distanza minima palla–tiratore. Da valutare se portare qui il nuovo metodo prima di rigenerare gli embedding.
+
+## 2026-12-16 — Embedding con il crop rigenerati con l'attuale stima del calcio
+
+- **Decisione:** gli embedding delle 669 clip vengono rigenerati con il crop sul tiratore in `data/embeddings_crop/`, usando ancora la stima attuale del frame di calcio (distanza minima palla–tiratore). Il nuovo metodo (prolungamento all'indietro del volo della palla) è un task separato.
+- **Alternative:** portare prima il nuovo metodo di stima del calcio e rigenerare una sola volta.
+- **Motivazione:** la diagnostica del 16/12 (3 clip) ha misurato che negli embedding attuali il tiratore è alto ~33 px su 224 e in una clip su tre esce dal centre crop in 34 frame su 48; con il crop è ~161 px e sempre visibile. Rigenerare subito permette di verificare se il crop fa comparire il segnale; se il nuovo metodo verrà adottato, gli embedding si rigenerano di nuovo (solo tempo macchina).
+
+## 2026-12-16 — Script in sottocartelle per scopo; analisi in `diagnostics/`
+
+- **Decisione:** gli script stanno tutti in `scripts/`, divisi per scopo: `data/` (ex `build_dataset/`: raccolta ed etichettatura delle clip), `embeddings/`, `train/`, `diagnostics/` (ispezione degli input e probe degli embedding). La logica riutilizzabile resta in `src/penalty_visual/`; gli script sono punti di ingresso corti. Gli output delle analisi vanno nella cartella `diagnostics/` nella root, ignorata da git (`/diagnostics/` nel `.gitignore`, ancorata alla root per non escludere `scripts/diagnostics/`).
+- **Alternative:** cartelle ad hoc nella root per ogni tipo di script (`training/`, `data_tools/`, ...); lasciare gli script sciolti in `scripts/`.
+- **Motivazione:** è la convenzione più diffusa nei progetti ML (es. Cookiecutter Data Science): la root resta corta e leggibile e gli script si trovano per scopo. Le analisi contengono fotogrammi TV, quindi restano fuori dal repository pubblico.
