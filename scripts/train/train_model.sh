@@ -14,7 +14,7 @@ if [ ! -f "$CONFIG_FILE" ]; then
     exit 1
 fi
 
-python scripts/run_train.py \
+python scripts/train/run_train.py \
     --config "$CONFIG_FILE" \
 
 echo "=========================================="

@@ -146,7 +146,7 @@ model:
 Run the pre-processing and HAR embedding extraction pipeline on your video dataset:
 
 ```bash
-python scripts/run_embedding.py \
+python scripts/embeddings/run_embedding.py \
   --config configs/config.yaml \
   --annotations data/annotations.csv \
   --output_dir data/embeddings
@@ -157,10 +157,10 @@ python scripts/run_embedding.py \
 Train with a stratified train/val/test split (70 / 15 / 15):
 
 ```bash
-python scripts/run_train.py --config configs/config.yaml
+python scripts/train/run_train.py --config configs/config.yaml
 ```
 
-> 10-fold cross-validation (`scripts/run_train_kfold.py`) is **not working yet**: the script still refers to functions that no longer exist and is being rewritten.
+> 10-fold cross-validation (`scripts/train/run_train_kfold.py`) is **not working yet**: the script still refers to functions that no longer exist and is being rewritten.
 
 ---
 
@@ -176,11 +176,14 @@ PenaltyVisual/
 ├── docs/assets/                         # Images used in this README
 ├── html/                                # Browser tool used to annotate the clips
 ├── scripts/
-│   ├── run_embedding.py                 # Stage 1+2: pre-process videos, extract embeddings
-│   ├── run_train.py                     # Stage 3: train/val/test split
-│   ├── run_train_kfold.py               # Stage 3: 10-fold cross-validation (not working yet)
-│   ├── train_yolo.py                    # Fine-tune YOLO on ball / player
-│   └── build_dataset/                   # Helpers used to collect and label the clips
+│   ├── data/                            # Helpers used to collect and label the clips
+│   ├── embeddings/
+│   │   └── run_embedding.py             # Stage 1+2: pre-process videos, extract embeddings
+│   ├── train/
+│   │   ├── run_train.py                 # Stage 3: train/val/test split
+│   │   ├── run_train_kfold.py           # Stage 3: 10-fold cross-validation (not working yet)
+│   │   └── train_yolo.py                # Fine-tune YOLO on ball / player
+│   └── diagnostics/                     # Inspect model inputs, probe embeddings for signal
 ├── src/penalty_visual/
 │   ├── detection/                       # YOLO detector, kick-frame detector, pose
 │   ├── tracking/                        # Ball and player tracking
