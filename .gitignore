@@ -222,6 +222,7 @@ data/
 logs/
 runs/
 output/
+/diagnostics/
 wandb/
 yolo11n.pt
 yolo11m.pt
