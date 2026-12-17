@@ -1,11 +1,11 @@
 #!/bin/bash
-# Sync the git-ignored project folders with Google Drive through rclone.
+# Sync the git-ignored project folders with a cloud remote through rclone.
 #
 # Usage:
 #   scripts/data/sync_data.sh push|pull [--force] [--dry-run] [folder ...]
 #
-#   push       copy local folders to Drive (local -> Drive)
-#   pull       copy Drive folders to the local repo (Drive -> local)
+#   push       copy local folders to the remote (local -> remote)
+#   pull       copy remote folders to the local repo (remote -> local)
 #   --force    also overwrite files that exist on both sides with different
 #              content (no backup of the overwritten version)
 #   --dry-run  show what would be copied without copying anything
@@ -15,19 +15,52 @@
 # files are never overwritten, and those whose content differs (by hash)
 # are listed at the end. Nothing is ever deleted on either side.
 #
-# Environment:
-#   RCLONE         rclone binary (default: rclone on PATH, then ~/bin/rclone)
-#   RCLONE_REMOTE  remote and base folder (default: gdrive:PenaltyVisual)
+# Configuration is read from the environment or from .env in the repo root
+# (see .env.example):
+#   SYNC_REMOTE        rclone remote and base path, e.g. b2:my-bucket
+#   RCLONE_CONFIG_*    rclone remote definition, e.g. RCLONE_CONFIG_B2_KEY
+#   RCLONE             rclone binary (default: rclone on PATH, then ~/bin/rclone)
 
 set -euo pipefail
 
+SCRIPT="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+REPO_ROOT="$(cd "$(dirname "$SCRIPT")/../.." && pwd)"
 DEFAULT_FOLDERS="data diagnostics checkpoints"
-REMOTE="${RCLONE_REMOTE:-gdrive:PenaltyVisual}"
 
 usage() {
-    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,22p' "$SCRIPT" | sed 's/^# \{0,1\}//'
     exit 1
 }
+
+# Values already set in the environment take precedence over .env.
+if [ -f "$REPO_ROOT/.env" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
+        case "$line" in
+            ''|'#'*) continue ;;
+        esac
+        name="${line%%=*}"
+        case "$name" in
+            SYNC_REMOTE|RCLONE|RCLONE_CONFIG_*) ;;
+            *) continue ;;
+        esac
+        value="${line#*=}"
+        # Strip one pair of surrounding quotes, as in VAR="value".
+        case "$value" in
+            \"*\") value="${value#\"}"; value="${value%\"}" ;;
+            \'*\') value="${value#\'}"; value="${value%\'}" ;;
+        esac
+        if [ -z "${!name:-}" ]; then
+            export "$name=$value"
+        fi
+    done < "$REPO_ROOT/.env"
+fi
+
+if [ -z "${SYNC_REMOTE:-}" ]; then
+    echo "Error: SYNC_REMOTE is not set. Add it to .env (see .env.example)."
+    exit 1
+fi
+REMOTE="$SYNC_REMOTE"
 
 if [ -n "${RCLONE:-}" ]; then
     RCLONE_BIN="$RCLONE"
@@ -77,9 +110,9 @@ MODE="safe"
 [ "$DRY_RUN" = 0 ] || MODE="$MODE, dry run"
 
 # Run from the repository root so folder names resolve the same everywhere.
-cd "$(dirname "$0")/../.."
+cd "$REPO_ROOT"
 
-# Fail early if the remote cannot be reached (e.g. expired OAuth token),
+# Fail early if the remote cannot be reached (e.g. missing or revoked key),
 # instead of mistaking it for missing folders.
 case "$REMOTE" in
     *:*) REMOTE_ROOT="${REMOTE%%:*}:" ;;
@@ -87,8 +120,7 @@ case "$REMOTE" in
 esac
 if ! "$RCLONE_BIN" lsf --max-depth 1 "$REMOTE_ROOT" >/dev/null 2>&1; then
     echo "Error: cannot reach $REMOTE_ROOT."
-    echo "If the OAuth token expired, renew it on a machine with a browser:"
-    echo "    rclone config reconnect $REMOTE_ROOT"
+    echo "Check the remote definition in .env (see .env.example) and its key."
     exit 1
 fi
 

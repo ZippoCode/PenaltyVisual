@@ -241,3 +241,35 @@ nvidia-smi
 
 Then follow the [PyTorch installation guide](https://pytorch.org/get-started/locally/).
 
+
+## Data sync
+
+`data/`, `diagnostics/` and `checkpoints/` are not tracked by git. They are backed up to a
+private [Backblaze B2](https://www.backblaze.com/cloud-storage) bucket with
+[rclone](https://rclone.org) through `scripts/data/sync_data.sh`.
+
+### Setup
+
+1. In Backblaze B2, create a private bucket and an application key restricted to it
+   (read and write).
+2. Copy `.env.example` to `.env`, set `SYNC_REMOTE=b2:<bucket>` and fill in
+   `RCLONE_CONFIG_B2_ACCOUNT` (key ID) and `RCLONE_CONFIG_B2_KEY` (application key).
+   Make it private with `chmod 600 .env`.
+3. Check the connection: `scripts/data/sync_data.sh pull --dry-run`.
+
+The key does not expire, so no further login is needed.
+
+### Usage
+
+```bash
+scripts/data/sync_data.sh push                  # local -> bucket
+scripts/data/sync_data.sh pull data             # bucket -> local, only data/
+scripts/data/sync_data.sh push --dry-run        # show what would be copied
+scripts/data/sync_data.sh pull --force data     # also overwrite files that differ
+```
+
+- By default only missing files are copied. Files that already exist on the destination are
+  never overwritten; those whose content differs are listed at the end of the run.
+- `--force` also overwrites the files that differ. B2 keeps the previous versions of
+  overwritten files if the bucket lifecycle keeps all versions (the default).
+- Nothing is ever deleted on either side.
