@@ -211,13 +211,24 @@ PenaltyVisual/
 
 ## Annotations format
 
-The `annotations.csv` file should have one row per clip:
+The `annotations.csv` file has one row per clip, filled in by hand with an annotation tool:
 
 | Column | Values | Description |
 |---|---|---|
 | `video_file` | `penalty_001.mp4` | Filename relative to `videos_dir` |
-| `side` | `left`, `right`, `center` | Shot direction (label) |
+| `side` | `left`, `right`, `center` | **Label.** Where the kicker sends the ball: column of the 3×3 goal grid (L / C / R) clicked in the tool. The goalkeeper's dive plays no role. |
+| `height` | `low`, `mid`, `high` | Row of the same goal grid (Low / Mid / High) |
 | `foot` | `left`, `right` | Kicking foot |
+| `in_out` | `in`, `out` | Whether the ball ends up on target |
+| `saved` | `goal`, `saved`, `out` | Outcome of the kick |
+| `camera_angle` | `lateral`, `diagonal`, `frontal`, `behind` | Broadcast camera view of the kick |
+| `player_visibility` | `full`, `partial`, `obstructed` | How much of the kicker is visible |
+| `run_speed` | `slow`, `medium`, `fast` | Speed of the run-up |
+| `fake` | `no`, `yes` | Whether the kicker feints during the run-up |
+
+Note: `side` does not depend on the camera. With TV footage the kicker runs towards the screen left in some
+clips and towards the screen right in others, so features measured in screen coordinates must be aligned
+(e.g. mirrored so that every run-up goes the same way) before they are compared with `side`.
 
 ---
 
