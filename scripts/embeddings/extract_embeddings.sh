@@ -28,7 +28,7 @@ mkdir -p "$OUTPUT_DIR"
 
 python scripts/embeddings/run_embedding.py \
     --config "$CONFIG_FILE" \
-    --annotation "$ANNOTATION_FILE" \
+    --annotations "$ANNOTATION_FILE" \
     --output_dir "$OUTPUT_DIR" \
     --force
 
