@@ -2,7 +2,8 @@
 
 One ``<clip>.npz`` per clip is written to ``--output_dir`` with:
 ``keypoints`` (T, 33, 4: x, y in frame pixels, z, visibility; NaN where no pose
-was found), ``detected`` (T,), ``usable`` (T,: leg landmarks visible enough),
+was found), ``world_keypoints`` (T, 33, 4: x, y, z in metres centred on the hips,
+visibility), ``detected`` (T,), ``usable`` (T,: leg landmarks visible enough),
 ``frame_indices`` (T,), ``kicker_boxes`` (T, 4),
 ``kick_frame``, ``frame_size`` (height, width), ``crop_origins``,
 ``crop_scales``, ``landmark_names`` and ``metadata`` (the CSV row).
@@ -69,7 +70,8 @@ def main() -> None:
                 continue
             metadata = {k: v for k, v in row._asdict().items() if k != 'video_file'}
             np.savez(output_path,
-                     keypoints=result['keypoints'], detected=result['detected'], usable=result['usable'],
+                     keypoints=result['keypoints'], world_keypoints=result['world_keypoints'],
+                     detected=result['detected'], usable=result['usable'],
                      frame_indices=result['frame_indices'], kicker_boxes=result['kicker_boxes'],
                      kick_frame=result['kick_frame'], frame_size=result['frame_size'],
                      crop_origins=result['crop_origins'], crop_scales=result['crop_scales'],

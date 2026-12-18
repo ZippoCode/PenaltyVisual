@@ -172,13 +172,15 @@ PenaltyVisual/
 │   ├── config.example                   # Template for config.yaml (paths, pipeline, model, training)
 │   ├── bytetrack.yaml                   # Tracker settings
 │   └── training_yolo.yaml.example       # YOLO fine-tuning settings
-├── data/                                # Not versioned: clips, annotations.csv, embeddings
+├── data/                                # Not versioned: clips, annotations.csv, kick_frames.csv, crops
 ├── docs/assets/                         # Images used in this README
 ├── html/                                # Browser tool used to annotate the clips
 ├── scripts/
 │   ├── data/                            # Helpers used to collect and label the clips
 │   ├── embeddings/
-│   │   └── run_embedding.py             # Stage 1+2: pre-process videos, extract embeddings
+│   │   ├── run_embedding.py             # Stage 1+2: pre-process videos, extract embeddings
+│   │   └── save_kicker_crops.py         # Kicker crops up to the contact, for video fine-tuning
+│   ├── pose/                            # Extract the kicker's pose keypoints
 │   ├── train/
 │   │   ├── run_train.py                 # Stage 3: train/val/test split
 │   │   ├── run_train_kfold.py           # Stage 3: 10-fold cross-validation (not working yet)
@@ -266,21 +268,24 @@ private [Backblaze B2](https://www.backblaze.com/cloud-storage) bucket with
 2. Copy `.env.example` to `.env`, set `SYNC_REMOTE=b2:<bucket>` and fill in
    `RCLONE_CONFIG_B2_ACCOUNT` (key ID) and `RCLONE_CONFIG_B2_KEY` (application key).
    Make it private with `chmod 600 .env`.
-3. Check the connection: `scripts/data/sync_data.sh pull --dry-run`.
+3. Check the connection: run `scripts/data/sync_data.sh pull` and answer `n` when it
+   asks to apply the changes.
 
 The key does not expire, so no further login is needed.
 
 ### Usage
 
 ```bash
-scripts/data/sync_data.sh push                  # local -> bucket
-scripts/data/sync_data.sh pull data             # bucket -> local, only data/
-scripts/data/sync_data.sh push --dry-run        # show what would be copied
-scripts/data/sync_data.sh pull --force data     # also overwrite files that differ
+scripts/data/sync_data.sh push    # make the bucket identical to this computer
+scripts/data/sync_data.sh pull    # make this computer identical to the bucket
 ```
 
-- By default only missing files are copied. Files that already exist on the destination are
-  never overwritten; those whose content differs are listed at the end of the run.
-- `--force` also overwrites the files that differ. B2 keeps the previous versions of
-  overwritten files if the bucket lifecycle keeps all versions (the default).
-- Nothing is ever deleted on either side.
+The bucket holds the reference copy: `pull` before working on another computer, `push` after
+changing the data.
+
+- New files are copied, changed files are replaced, and files that no longer exist on the
+  source are **deleted** from the destination.
+- The changes are listed first, and nothing happens until you confirm.
+- On `pull`, replaced and deleted local files are moved to `sync_backup/<date>/`. On `push`,
+  B2 keeps the previous versions if the bucket lifecycle keeps all versions (the default).
+- A missing or empty source folder is skipped, so it never empties the destination.

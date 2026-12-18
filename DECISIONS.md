@@ -18,7 +18,9 @@
 - **Alternative:** correggere e mantenere `training.yaml` accanto a `config.yaml`.
 - **Motivazione:** gli script `.sh` cercano già `configs/config.yaml`; due file di config divergenti erano la causa del training non funzionante.
 
-## 2026-11-28 — Dati da preservare
+## 2026-11-28 — Dati da preservare (superata il 2026-12-18)
+
+> **Superata:** i video e le annotazioni si possono correggere e sostituire. Vedi "I video si possono correggere" (2026-12-18).
 
 - **Decisione:** `data/penalty_clips/` e `data/annotations.csv` sono gli unici artefatti non rigenerabili e non vanno mai modificati o cancellati. Tutto il resto (embedding, checkpoint, output, config) si può rigenerare.
 
@@ -75,7 +77,9 @@
 - **Motivazione:** un duplicato può finire sia in train sia in test e gonfiare i risultati (leakage). Il controllo automatico (dHash del frame centrale) ne ha trovati quasi tutti; il caso 192/242 è emerso solo dal controllo degli stacchi, quindi il controllo per hash da solo non basta.
 - **Stato:** 657 clip in `data/penalty_clips/`. Restano da fare: annotare la 181, ricontrollare la riga della 427, riempire gli slot liberi (192, 232–241, 243) con clip nuove.
 
-## 2026-12-02 — Stacchi di inquadratura: gestirli nella pipeline, non tagliando i video
+## 2026-12-02 — Stacchi di inquadratura: gestirli nella pipeline, non tagliando i video (superata il 2026-12-18)
+
+> **Superata:** gli stacchi si tolgono tagliando i video. Vedi "I video si possono correggere" (2026-12-18).
 
 - **Decisione:** gli stacchi a metà clip (elenco in `data/scene_cuts.txt`) non si correggono modificando i video, ma nella pipeline: si useranno solo i frame dopo l'ultimo stacco prima del calcio. Da implementare.
 - **Alternative:** tagliare a mano le clip con ffmpeg.
@@ -149,3 +153,70 @@
 - **Etichetta:** `side` è dove il tiratore manda la palla (colonna L/C/R della griglia della porta nello strumento di annotazione), indipendente dal portiere e dalla telecamera; documentato nel README.
 - **Alternative:** concludere sulle sole coordinate schermo (scartato: la telecamera riprende da lati diversi, 179/222 riprese diagonali con rincorsa verso sinistra e 206/235 laterali verso destra, quindi le feature non erano confrontabili); usare tutte le 659 clip riempiendo le feature mancanti (scartato: diluisce il segnale).
 - **Limiti e possibili cause:** posa 2D da riprese TV con punti di vista diversi (la direzione sinistra/destra della porta in molte inquadrature è in profondità, non orizzontale); feature riassunte con la mediana (perde la dinamica dell'ultimo passo); kick frame stimato e tagli di scena non gestiti; 491 clip. Da valutare nei task successivi: posa 3D (`world_landmarks` di MediaPipe), feature negli ultimi frame prima del contatto, fine-tuning video (strada B).
+
+## 2026-12-17 — Prova veloce posa 3D: segnale debole ma stabile; si prosegue con la posa 3D completa prima della strada B
+- **Decisione:** ri-estrarre i keypoint salvando anche le coordinate 3D di MediaPipe (`pose_world_landmarks`) in `data/keypoints3d/` e rifare il probe; la strada B (fine-tuning video) resta il task successivo.
+- **Misurato:** scheletro 3D ricostruito dalla profondità grezza `z` già salvata (convertita in pixel con la larghezza del ritaglio), ruotato attorno alla verticale in modo che la linea delle anche in rincorsa sia l'asse x; feature mediane su rincorsa, calcio e ultimi 6 frame. Stesse 491 clip, 10-fold ripetuta su 5 divisioni: random forest su tutte le finestre 48,6% (46,6–50,5) a 3 classi e 60,4% (57,8–61,5) sinistra/destra, contro solo piede 46,0% / 56,1% e posa 2D 45,8% / 57,6%; probe lineare con test di permutazione p=0,02 / 0,01. Solo rincorsa 47,0% / 58,9%; solo ultimi 6 frame 39,9% / 48,8%.
+- **Inferito:** il segnale viene quasi tutto dalla rincorsa; i frame vicini al contatto sono probabilmente troppo mossi. Nella posa media la differenza tra tiri a sinistra e a destra è di circa 0,09 lunghezze di busto in 3D (piede e spalla destri più in fuori nei tiri a sinistra) contro 0,03 in 2D. La `z` grezza deforma lo scheletro (visto a vista su 259 e 048).
+- **Alternative:** passare subito alla strada B (scartata per ora: costa 2–3 task e parte da zero, mentre la posa 3D completa costa circa 1 task e parte da un segnale misurato); fermarsi alla `z` grezza (scartata: rumorosa).
+
+## 2026-12-17 — Strada della posa chiusa: si passa alla strada B (fine-tuning video)
+- **Decisione:** la posa del tiratore estratta con MediaPipe non diventa l'ingresso del modello; il prossimo lavoro è il fine-tuning di un modello video sui ritagli del tiratore (strada B).
+- **Misurato:** ri-estrazione completa con le coordinate 3D di MediaPipe (`world_keypoints`, in `data/keypoints3d/`; i frame 2D utilizzabili sono identici all'estrazione precedente in tutte le 659 clip). Stesse 491 clip, 10-fold ripetuta su 5 divisioni: 3D world random forest 43,9% (3 classi) / 53,8% (sinistra/destra), solo rincorsa 45,1% / 56,2%, lineare 41,4% / 50,7% (permutazione p=0,21 / 0,19), contro solo piede 46,0% / 56,1%. Il vantaggio della profondità grezza `z` (48,6% / 60,4%) sparisce con le coordinate 3D pulite. Tipo di inquadratura e verso della rincorsa insieme al piede danno 46,9% / 57,7%.
+- **Inferito (non dimostrato):** il vantaggio della `z` grezza veniva probabilmente dal punto di vista della telecamera (larghezza del ritaglio, prospettiva) più che dalla posa. Con riprese TV e 669 clip, nessuna delle tre versioni della posa (2D, `z` grezza, 3D world) batte stabilmente il solo piede.
+- **Alternative:** insistere sulla posa con un modello più accurato di MediaPipe (es. specifico per lo sport) — scartata per ora: richiede installazione e configurazione, risultato incerto; usare la `z` grezza come ingresso — scartata: il guadagno non regge con dati 3D migliori.
+
+## 2026-12-18 — Un'unica cartella per i keypoint
+- **Decisione:** cancellata la vecchia `data/keypoints/` (solo posa 2D) e rinominata `data/keypoints3d/` in `data/keypoints/`. Dove le voci precedenti citano `data/keypoints3d/`, ora i file sono in `data/keypoints/`.
+- **Alternative:** tenere entrambe le cartelle (scartata: doppione).
+- **Motivazione:** confronto campo per campo su tutte le 659 clip: i dati vecchi erano tutti contenuti, identici, nella cartella nuova, che in più ha `world_keypoints`. Gli script usano già `data/keypoints/` come percorso predefinito.
+
+## 2026-12-18 — Ritagli per il fine-tuning: 32 frame originali, solo prima del calcio
+- **Decisione:** `scripts/embeddings/save_kicker_crops.py` salva in `data/kicker_crops/` i 32 frame che precedono il calcio stimato, ritagliati sul tiratore dai frame originali. Dimensione e posizione del ritaglio usano solo le detection precedenti al calcio.
+- **Alternative:** salvare 48 frame come nella pipeline degli embedding (scartata: la finestra "calcio" è la seconda metà della rincorsa ripetuta, non contiene frame nuovi); usare i frame di `ContextConstraint` (scartata: lo sfondo è la mediana di tutto il video, quindi può contenere informazioni successive al tiro, e l'incollaggio lascia bordi artificiali e altri giocatori tagliati).
+- **Correzione alle voci del 17/12 sulla posa:** i "48 frame" per clip sono al massimo 32 distinti, e la finestra "rincorsa" comprende anche i frame del calcio. L'affermazione che il segnale venisse "quasi tutto dalla rincorsa" e non dal calcio non è quindi dimostrata. Le accuratezze misurate restano valide.
+- **Limiti noti:** 140 clip su 659 hanno meno di 32 frame prima del calcio stimato (35 ne hanno meno di 16): i mancanti sono riempiti ripetendo il primo. In `penalty_001` il calcio stimato cade mentre il tiratore è ancora fermo; quante clip abbiano lo stesso errore non è ancora misurato.
+
+## 2026-12-18 — Duplicati rimossi sul server (17 clip)
+- **Decisione:** 17 clip duplicate spostate in `data/removed_duplicates/` e tolte da `data/annotations.csv` (nella stessa cartella: copia precedente delle annotazioni, `annotations_backup_20261218.csv`, ed elenco delle coppie, `removed_duplicates.csv`). Tolte: 181, 192, 232–241, 243 (le stesse del 2/12) e 194, 203, 377, 441. Il dataset passa da 669 a 652 clip.
+- **Alternative:** cancellare i video (scartata: non si possono rigenerare); recuperare la versione pulita il 2/12 (non disponibile: la pulizia era stata fatta su un altro computer e non è mai arrivata né sul server né nel backup).
+- **Motivazione:** lo stesso rigore in train e test gonfia i risultati. Ricerca con hash di tutti i frame più allineamento temporale e confronto dei pixel; tutte le 17 coppie controllate a vista. La direzione annotata coincide in tutte; per 192/242 (piede diverso) si tiene la 242, verificata a vista il 2/12.
+- **Conseguenza:** i risultati del 16 e 17/12 (probe su embedding e posa) sono stati calcolati con i duplicati inclusi e vanno ricalcolati prima di usarli come confronto.
+
+## 2026-12-18 — penalty_427 divisa in due sul server
+- **Decisione:** `penalty_427` conteneva due rigori. Ora contiene solo il primo (frame 0–109), con l'etichetta che aveva già (`left`, verificata a vista); il secondo (frame 110–214) è la nuova `penalty_181`, nello slot liberato dal duplicato, annotata `center`. Originale e annotazioni precedenti in `data/replaced_originals/`. Il dataset ha 653 clip.
+- **Alternative:** aggiungere il secondo rigore in coda come `penalty_670` (scartata: si riempiono prima gli slot liberi, come nella pulizia del 2/12); scartare la clip.
+- **Attenzione:** la `penalty_181.mp4` in `data/removed_duplicates/` è un altro rigore (il doppione della 180). I file calcolati dalla vecchia 181 sono in `data/removed_duplicates/derived/`. Embedding e keypoint della nuova 181 non sono ancora stati generati; quelli della 427 vengono dal video intero.
+
+## 2026-12-18 — I video si possono correggere: tagliati 18 stacchi di scena
+- **Decisione:** i video in `data/penalty_clips/` e le annotazioni si possono modificare e sostituire, se serve a pulire il dataset. Le regole precedenti ("Dati da preservare" e "gestire gli stacchi nella pipeline") sono superate.
+- **Prima applicazione:** in 18 clip uno stacco di scena cadeva nei 32 frame prima del calcio stimato. La parte prima dello stacco è stata tolta: 116, 137, 147, 197, 199, 242, 274, 302, 325, 334, 339, 347, 348, 356, 586, 589, 591, 594. Le versioni precedenti sono in `data/replaced_originals/`.
+- **Alternative:** far partire i ritagli dopo lo stacco senza toccare i video (scartata: ogni script dovrebbe gestire gli stacchi).
+- **Verifica:** stacchi trovati con un controllo automatico (istogramma colore e differenza tra frame consecutivi) e guardati a vista uno per uno; numero di frame e velocità controllati dopo il taglio. Le dissolvenze lente e gli stacchi lontani dal calcio o successivi non sono stati toccati.
+- **Conseguenza:** keypoint ed embedding di queste clip, della 427 e della 181 sono stati calcolati sui video vecchi (o mancano) e vanno rigenerati prima di riusarli.
+
+## 2026-12-18 — Il bucket è la copia di riferimento dei dati
+- **Decisione:** `scripts/data/sync_data.sh` ha solo due comandi, senza opzioni: `push` rende il bucket identico al computer, `pull` rende il computer identico al bucket. Entrambi copiano, sostituiscono ed eliminano, dopo aver mostrato l'elenco e chiesto conferma.
+- **Alternative:** lasciare la copia che non elimina mai (scartata: duplicati e file superati restano nel bucket e tornano sugli altri computer); aggiungere un'opzione `--mirror` accanto a `--force` (scartata: troppe opzioni).
+- **Motivazione:** la pulizia del dataset deve arrivare uguale ovunque. Il 2/12 era rimasta su un solo computer.
+- **Protezioni:** una cartella di origine vuota o mancante viene saltata; con `pull` i file locali sostituiti o eliminati finiscono in `sync_backup/`.
+
+## 2026-12-18 — Momento del calcio: quando il pallone parte, non quando è più vicino al tiratore
+- **Decisione:** `KickDetector` stima il calcio con `BallDepartureAnalyzer`: segue il punto in cui il pallone è fermo compensando il movimento della telecamera, e prende il primo frame in cui il pallone non c'è più. Se il pallone si vede in volo, la traiettoria si prolunga all'indietro fino al punto di partenza. Il vecchio metodo (distanza minima pallone–tiratore) resta solo come ripiego. `kick_method` dice quale metodo è stato usato.
+- **Significato di `kick_frame`:** primo frame dopo il contatto; l'ultimo frame dei ritagli è quello del contatto.
+- **Misurato sul vecchio metodo:** nelle 423 clip in cui il pallone si vede partire, la vecchia stima era in anticipo di oltre 2 frame in 219 (52%), giusta entro 2 frame in 186 (44%) e in ritardo in 18.
+- **Verifica del nuovo:** con il pallone visto in volo (423 clip su 642) circa 9 su 10 entro 1–2 frame, su 48 clip casuali guardate a vista; senza volo (160 clip) circa la metà; in 59 clip nessun risultato. Restano circa 230 clip su 653 da controllare, comprese le 11 senza ritaglio.
+- **Alternative:** annotare a mano tutte le clip (tenuto per quelle incerte); correggere la vecchia stima con un anticipo fisso (scartata: l'errore varia da 0 a oltre 30 frame).
+- **Conseguenza:** embedding, keypoint e probe del 16 e 17/12 usavano finestre spesso chiuse prima del tiro. La conclusione "nessun segnale" non è definitiva e va riverificata con le finestre corrette.
+
+## 2026-12-18 — Momento del calcio controllato a vista in `data/kick_frames.csv`
+- **Decisione:** il momento del calcio di ogni clip è in `data/kick_frames.csv` (`kick_frame`: primo frame in cui il pallone ha lasciato il dischetto; `status`: `checked`, `uncertain`, `no_kicker`). Ha la precedenza sulla stima automatica.
+- **Come:** le 230 clip incerte guardate su strisce di frame numerati; anche le 423 con stima automatica affidabile ricontrollate a vista, correggendo quelle sbagliate. Precisione attesa: circa 1 frame.
+- **Alternative:** fidarsi della sola stima automatica (scartata: alcune clip sbagliate di molti frame, con il rischio di mostrare al modello il pallone in volo).
+- **Da sapere:** il controllo è stato fatto su strisce di fotogrammi ridotti, non sul video intero, e senza una seconda verifica. 15 clip `uncertain` hanno il pallone nascosto o immagini troppo sfocate (errore possibile di 2–4 frame). 15 clip `no_kicker`: in 10 il tiratore non viene rilevato, in 5 (060, 064, 477, 565, 583) viene seguita un'altra persona.
+
+## 2026-12-18 — Ritagli rifatti fino al contatto; tiratore seguito anche dove il rilevatore lo perde
+- **Decisione:** `data/kicker_crops/` contiene 638 clip su 653, con i 32 frame che finiscono nel momento del contatto (`data/kick_frames.csv`). Dove il rilevatore del tiratore ha dei buchi, `KickerGapFiller` lo segue con un rilevatore di persone generico (`checkpoints/yolo11x-pose.pt`, già scartato per la posa ma utile qui) compensando il movimento della telecamera.
+- **Alternative:** lasciare i buchi e interpolare la posizione (scartata: in circa 50 clip il tiratore spariva negli ultimi frame e usciva dal ritaglio).
+- **Verifica:** primo, medio e ultimo fotogramma di tutte le clip guardati a vista.
+- **Limiti noti:** in 284, 323, 357, 552, 596 e 646 alcuni frame iniziali o centrali mostrano un'altra persona; nella 568 il tiratore esce dal bordo alla fine; 551, 554 e 556 iniziano con una dissolvenza dal nero. 20 clip hanno meno di 16 frame veri.

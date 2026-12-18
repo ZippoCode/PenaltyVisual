@@ -37,8 +37,9 @@ class KickerPoseExtractor:
     The frames are the same ones fed to the HAR backbone (run-up + kick windows
     around the detected kick frame). For each frame, MediaPipe runs on a tight
     crop around the tracked kicker box, so it cannot lock onto another player.
-    Keypoints are returned in original frame pixels; frames where no pose is
-    found are NaN.
+    Keypoints are returned in original frame pixels; world keypoints are
+    MediaPipe's 3D estimate in metres, centred on the hips. Frames where no pose
+    is found are NaN.
     """
 
     def __init__(self, config_path: str, padding: float = 0.15, crop_height: int = 384, model_complexity: int = 2,
@@ -98,6 +99,7 @@ class KickerPoseExtractor:
         boxes = self.kicker_boxes(player_detections, len(frames))
 
         keypoints = np.full((len(frame_indices), len(LANDMARK_NAMES), 4), np.nan, dtype=np.float32)
+        world_keypoints = np.full_like(keypoints, np.nan)
         crops, crop_origins, crop_scales = [], [], []
         pose = mp.solutions.pose.Pose(model_complexity=self.model_complexity,
                                       min_detection_confidence=self.min_confidence,
@@ -114,6 +116,8 @@ class KickerPoseExtractor:
                 for j, lm in enumerate(result.pose_landmarks.landmark):
                     keypoints[t, j] = (lm.x * patch.shape[1] / scale + ox, lm.y * patch.shape[0] / scale + oy,
                                        lm.z, lm.visibility)
+                for j, lm in enumerate(result.pose_world_landmarks.landmark):
+                    world_keypoints[t, j] = (lm.x, lm.y, lm.z, lm.visibility)
         finally:
             pose.close()
 
@@ -123,6 +127,7 @@ class KickerPoseExtractor:
                     f"({int(usable.sum())} usable)")
         return {
             'keypoints': keypoints,
+            'world_keypoints': world_keypoints,
             'detected': detected,
             'usable': usable,
             'frame_indices': frame_indices,

@@ -1,8 +1,9 @@
-from typing import List, Optional, Dict
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
 from penalty_visual.analysis import BallMotionAnalyzer, PlayerMotionAnalyzer
+from penalty_visual.analysis.ball_departure_analyzer import BallDepartureAnalyzer
 from penalty_visual.analysis.distance_motion_analyzer import DistanceMotionAnalyzer
 from penalty_visual.processing.context_constraint import ContextConstraint
 from penalty_visual.utils import logger
@@ -14,6 +15,10 @@ class KickDetector:
         self.player_detections = player_detections
         self.ball_detections = ball_detections
         self._constrained_frames = None
+        self._kick_frame = None
+        # How the kick frame was found, from the most to the least reliable:
+        # 'flight', 'rest', 'distance', 'motion', 'middle'.
+        self.kick_method: Optional[str] = None
 
     @property
     def constrained_frames(self) -> np.ndarray:
@@ -23,22 +28,28 @@ class KickDetector:
         return self._constrained_frames
 
     def detect_kick_frame(self, ball_weight=0.8, player_weight=0.2) -> int:
-        ball_analyzer = DistanceMotionAnalyzer(self.ball_detections, self.player_detections)
-        kick_frame = ball_analyzer.find_closest_frame()
-        if kick_frame is not None:
-            logger.info(f"Detected kick frame by using minumum distance at frame {kick_frame}")
-            return kick_frame
+        """First frame after the contact: the ball has left its spot, so the previous frame is the contact."""
+        if self._kick_frame is None:
+            self._kick_frame, self.kick_method = self._find_kick_frame(ball_weight, player_weight)
+            logger.info(f"Detected kick frame {self._kick_frame} (method: {self.kick_method})")
+        return self._kick_frame
+
+    def _find_kick_frame(self, ball_weight: float, player_weight: float) -> Tuple[int, str]:
+        departure = BallDepartureAnalyzer(self.frames, self.ball_detections, self.player_detections).find_departure()
+        if departure is not None:
+            return departure.kick_frame, 'flight' if departure.flight_seen else 'rest'
+        closest_frame = DistanceMotionAnalyzer(self.ball_detections, self.player_detections).find_closest_frame()
+        if closest_frame is not None:
+            return closest_frame, 'distance'
         ball_kick = self._analyze_ball_motion()
         player_kick = self._analyze_player_motion()
-        logger.info(f"Ball kick {ball_kick} - Player kick {player_kick}")
         if ball_kick is not None and player_kick is not None:
-            weighted_kick = int(ball_kick * ball_weight + player_kick * player_weight)
-            return weighted_kick
+            return int(ball_kick * ball_weight + player_kick * player_weight), 'motion'
         if ball_kick is not None:
-            return ball_kick
+            return ball_kick, 'motion'
         if player_kick is not None:
-            return player_kick
-        return len(self.frames) // 2
+            return player_kick, 'motion'
+        return len(self.frames) // 2, 'middle'
 
     def detect_runup_start(self, kick_frame: Optional[int] = None) -> int:
         if kick_frame is None:

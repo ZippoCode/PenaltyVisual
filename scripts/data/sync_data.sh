@@ -1,19 +1,15 @@
 #!/bin/bash
-# Sync the git-ignored project folders with a cloud remote through rclone.
+# Keep the git-ignored folders (data, diagnostics, checkpoints) aligned with a
+# cloud bucket through rclone. The bucket holds the reference copy.
 #
 # Usage:
-#   scripts/data/sync_data.sh push|pull [--force] [--dry-run] [folder ...]
+#   scripts/data/sync_data.sh push    make the bucket identical to this computer
+#   scripts/data/sync_data.sh pull    make this computer identical to the bucket
 #
-#   push       copy local folders to the remote (local -> remote)
-#   pull       copy remote folders to the local repo (remote -> local)
-#   --force    also overwrite files that exist on both sides with different
-#              content (no backup of the overwritten version)
-#   --dry-run  show what would be copied without copying anything
-#   folder     limit the sync to some of: data diagnostics checkpoints
-#
-# By default only files missing on the destination are copied: existing
-# files are never overwritten, and those whose content differs (by hash)
-# are listed at the end. Nothing is ever deleted on either side.
+# New files are copied, changed files are replaced and files that no longer
+# exist on the source are deleted. The changes are listed first and nothing is
+# done until you confirm. On pull, the local files that are replaced or deleted
+# are moved to sync_backup/<date>/. On push, B2 keeps the previous versions.
 #
 # Configuration is read from the environment or from .env in the repo root
 # (see .env.example):
@@ -25,10 +21,10 @@ set -euo pipefail
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 REPO_ROOT="$(cd "$(dirname "$SCRIPT")/../.." && pwd)"
-DEFAULT_FOLDERS="data diagnostics checkpoints"
+FOLDERS="data diagnostics checkpoints"
 
 usage() {
-    sed -n '2,22p' "$SCRIPT" | sed 's/^# \{0,1\}//'
+    sed -n '2,18p' "$SCRIPT" | sed 's/^# \{0,1\}//'
     exit 1
 }
 
@@ -73,41 +69,14 @@ else
     exit 1
 fi
 
-[ $# -ge 1 ] || usage
+[ $# -eq 1 ] || usage
 DIRECTION="$1"
-shift
 case "$DIRECTION" in
     push|pull) ;;
     *) usage ;;
 esac
 
-FORCE=0
-DRY_RUN=0
-FOLDERS=""
-for arg in "$@"; do
-    case "$arg" in
-        --force) FORCE=1 ;;
-        --dry-run) DRY_RUN=1 ;;
-        data|diagnostics|checkpoints) FOLDERS="$FOLDERS $arg" ;;
-        *) echo "Error: unknown argument: $arg"; usage ;;
-    esac
-done
-[ -n "$FOLDERS" ] || FOLDERS="$DEFAULT_FOLDERS"
-
-# The array always holds at least one element, so it expands safely under
-# `set -u` with the bash 3.2 shipped on macOS.
-COPY_FLAGS=(--exclude "__pycache__/**" --exclude ".DS_Store")
-if [ "$FORCE" = 1 ]; then
-    # Compare by hash: identical files are skipped whatever their dates.
-    COPY_FLAGS+=(--checksum)
-else
-    COPY_FLAGS+=(--ignore-existing)
-fi
-[ "$DRY_RUN" = 0 ] || COPY_FLAGS+=(--dry-run)
-
-MODE="safe"
-[ "$FORCE" = 0 ] || MODE="force"
-[ "$DRY_RUN" = 0 ] || MODE="$MODE, dry run"
+EXCLUDES=(--exclude "__pycache__/**" --exclude ".DS_Store")
 
 # Run from the repository root so folder names resolve the same everywhere.
 cd "$REPO_ROOT"
@@ -124,55 +93,92 @@ if ! "$RCLONE_BIN" lsf --max-depth 1 "$REMOTE_ROOT" >/dev/null 2>&1; then
     exit 1
 fi
 
-echo "=========================================="
-echo "Sync: $DIRECTION ($MODE)"
-echo "Remote:  $REMOTE"
-echo "Folders:$FOLDERS"
-echo "=========================================="
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf "$WORK_DIR"' EXIT
 
-DIFFER_LIST="$(mktemp)"
-trap 'rm -f "$DIFFER_LIST"' EXIT
-SKIPPED_TOTAL=0
+list_files() {
+    "$RCLONE_BIN" lsf -R --files-only "${EXCLUDES[@]}" "$1"
+}
 
-for folder in $FOLDERS; do
+set_paths() {
     if [ "$DIRECTION" = "push" ]; then
-        if [ ! -d "$folder" ]; then
-            echo "Skipping $folder: not found locally"
-            continue
-        fi
-        src="$folder"
-        dst="$REMOTE/$folder"
+        src="$1"
+        dst="$REMOTE/$1"
     else
-        if ! "$RCLONE_BIN" lsjson --stat "$REMOTE/$folder" >/dev/null 2>&1; then
-            echo "Skipping $folder: not found on $REMOTE"
-            continue
-        fi
-        src="$REMOTE/$folder"
-        dst="$folder"
+        src="$REMOTE/$1"
+        dst="$1"
+    fi
+}
+
+print_changes() {
+    # $1: change list, $2: marker used by rclone check, $3: label
+    local count
+    count=$(grep -c "^$2 " "$1" || true)
+    [ "$count" -gt 0 ] || return 0
+    echo "  $3: $count"
+    # Not "head": it closes the pipe early, which stops the script under pipefail.
+    grep "^$2 " "$1" | awk 'NR <= 20 { print "      " substr($0, 3) }'
+    [ "$count" -le 20 ] || echo "      ... and $((count - 20)) more"
+}
+
+echo "Comparing with $REMOTE ..."
+CHANGED=""
+for folder in $FOLDERS; do
+    set_paths "$folder"
+    changes="$WORK_DIR/$folder"
+
+    # A missing or empty source must never empty the destination.
+    if ! list_files "$src" > "$WORK_DIR/source" 2>/dev/null || [ ! -s "$WORK_DIR/source" ]; then
+        echo "$folder: skipped, nothing found in $src"
+        continue
     fi
 
-    echo "--- $src -> $dst"
-    "$RCLONE_BIN" copy "$src" "$dst" "${COPY_FLAGS[@]}" --transfers 8 --progress
-
-    if [ "$FORCE" = 0 ] && { [ "$DIRECTION" = "pull" ] || "$RCLONE_BIN" lsjson --stat "$dst" >/dev/null 2>&1; }; then
-        # Files present on both sides whose content differs were left as they are.
-        : > "$DIFFER_LIST"
-        "$RCLONE_BIN" check "$src" "$dst" --one-way --differ "$DIFFER_LIST" \
-            --exclude "__pycache__/**" --exclude ".DS_Store" >/dev/null 2>&1 || true
-        count=$(grep -c . "$DIFFER_LIST" || true)
-        if [ "$count" -gt 0 ]; then
-            SKIPPED_TOTAL=$((SKIPPED_TOTAL + count))
-            echo "Not overwritten in $dst ($count files differ):"
-            sed "s|^|    $folder/|" "$DIFFER_LIST"
+    if list_files "$dst" > "$WORK_DIR/destination" 2>/dev/null && [ -s "$WORK_DIR/destination" ]; then
+        # Markers: "+" only on source, "-" only on destination, "*" different, "!" error.
+        "$RCLONE_BIN" check "$src" "$dst" "${EXCLUDES[@]}" --combined "$changes" > "$WORK_DIR/log" 2>&1 || true
+        if [ ! -s "$changes" ] || grep -q "^! " "$changes"; then
+            echo "Error: could not compare $src with $dst. Nothing was changed."
+            cat "$WORK_DIR/log"
+            exit 1
         fi
+    else
+        sed 's/^/+ /' "$WORK_DIR/source" > "$changes"
+    fi
+
+    if grep -q "^[-+*] " "$changes"; then
+        echo "$folder:"
+        print_changes "$changes" "-" "to delete from $dst"
+        print_changes "$changes" "\\*" "to replace in $dst"
+        print_changes "$changes" "+" "to copy to $dst"
+        CHANGED="$CHANGED $folder"
+    else
+        echo "$folder: already identical"
     fi
 done
 
-echo "=========================================="
-if [ "$SKIPPED_TOTAL" -gt 0 ]; then
-    echo "Sync completed. $SKIPPED_TOTAL existing files differ and were NOT overwritten."
-    echo "Re-run with --force to overwrite them."
-else
-    echo "Sync completed!"
+if [ -z "$CHANGED" ]; then
+    echo "Nothing to do."
+    exit 0
 fi
-echo "=========================================="
+
+printf 'Apply these changes? [y/n] '
+read -r answer || answer=""
+case "$answer" in
+    y|Y|yes|Yes|YES|s|S|si|Si|SI|sì|Sì) ;;
+    *)
+        echo "Cancelled. Nothing was changed."
+        exit 1
+        ;;
+esac
+
+BACKUP_DIR="$REPO_ROOT/sync_backup/$(date +%Y%m%d_%H%M%S)"
+for folder in $CHANGED; do
+    set_paths "$folder"
+    SYNC_FLAGS=(--checksum --transfers 8 --progress)
+    [ "$DIRECTION" = "push" ] || SYNC_FLAGS+=(--backup-dir "$BACKUP_DIR/$folder")
+    echo "--- $src -> $dst"
+    "$RCLONE_BIN" sync "$src" "$dst" "${EXCLUDES[@]}" "${SYNC_FLAGS[@]}"
+done
+
+echo "Sync completed!"
+[ ! -d "$BACKUP_DIR" ] || echo "Replaced and deleted files are in $BACKUP_DIR"

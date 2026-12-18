@@ -223,6 +223,7 @@ logs/
 runs/
 output/
 /diagnostics/
+/sync_backup/
 wandb/
 yolo11n.pt
 yolo11m.pt
