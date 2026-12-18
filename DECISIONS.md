@@ -260,3 +260,14 @@
 - **Alternative:** provare altri iperparametri o altri modelli sulle stesse clip (scartata: con così pochi dati si rischia di scegliere una configurazione che va bene per caso); continuare subito sulle diagonali (rimandata: servono prima clip nuove).
 - **Regola per le prossime prove:** valutare sempre con i filmati separati (`--group_size 20`) e confrontare con il solo piede.
 - **Non dimostrato:** che dal gesto non si possa prevedere la direzione. Il risultato vale per questo modello e queste clip.
+
+## 2026-12-18 — Posa rifatta con il momento del calcio corretto e i filmati separati: non batte il solo piede
+- **Perché rifarla:** la posa era stata scartata il 17/12 con finestre spesso chiuse prima del tiro e con filmati mescolati tra i fold.
+- **Cosa:** `extract_keypoints.py --crops_dir data/kicker_crops` stima la posa sui frame fino al contatto, con gli stessi riquadri dei ritagli; 638 clip in `data/keypoints_contact/` (soglia 0,5, poi 0,1 per le clip con meno di 27 frame utilizzabili). I vecchi `data/keypoints/` non sono stati toccati.
+- **Come è stato misurato:** 475 clip con almeno 16 frame validi; 5 fold con blocchi di 20 clip consecutive, 10 divisioni; feature mediane su rincorsa, ultimi 16 e (solo in 3D) ultimi 6 frame; modello lineare e random forest.
+- **Misurato, sinistra/destra (391 clip):** solo piede 57,5%. La versione migliore, 3D world lineare, 55,6% (AUC 0,590, IC 95% 0,524–0,647); insieme al piede 56,4%. Le altre versioni della posa, senza piede, 51,9–54,4%.
+- **Misurato, 3 classi (475 clip):** solo piede 47,4%, migliore posa 44,4%, posa e piede 45,2%.
+- **Effetto della finestra corretta (stesse 378 clip):** 3D world lineare da 48,8% a 54,9%, ma la posa 2D non migliora (2D schermo lineare da 53,8% a 53,1%). Il miglioramento non è quindi uniforme.
+- **Tra i soli destri (306 clip):** la posa 3D dà AUC 0,573 (0,502–0,640). Resta un indizio debole che non viene solo dal piede, ma è la migliore di più versioni provate, quindi probabilmente ottimista.
+- **Conclusione:** il risultato del 17/12 è confermato con una prova più corretta: la posa di MediaPipe, riassunta così, non serve come ingresso del modello.
+- **Limiti:** 163 clip escluse per posa insufficiente; i blocchi approssimano i filmati; le feature mediane perdono la dinamica del gesto.

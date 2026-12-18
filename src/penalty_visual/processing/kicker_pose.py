@@ -1,4 +1,4 @@
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import cv2
 import mediapipe as mp
@@ -45,7 +45,7 @@ class KickerPoseExtractor:
     def __init__(self, config_path: str, padding: float = 0.15, crop_height: int = 384, model_complexity: int = 2,
                  min_confidence: float = 0.5):
         self.config = Config.from_yaml(config_path)
-        self.detector = ObjectDetector(config_path=config_path)
+        self.config_path = config_path
         self.padding = padding
         self.crop_height = crop_height
         self.model_complexity = model_complexity
@@ -81,12 +81,14 @@ class KickerPoseExtractor:
         return patch, (x1, y1), scale
 
     def extract(self, video_path: str) -> Dict:
+        """Detect the kicker and the kick, then estimate the pose on the sampled run-up and kick frames."""
         emb = self.config.embedding
         with VideoProcessor(str(video_path)) as vp:
             frames = vp.extract_all_frames_as_array()
 
-        player_detections = PlayerTracker(self.detector).track_frames(frames)
-        ball_detections = BallTracker(self.detector).track_frames(frames)
+        detector = ObjectDetector(config_path=self.config_path)
+        player_detections = PlayerTracker(detector).track_frames(frames)
+        ball_detections = BallTracker(detector).track_frames(frames)
         segmentation = KickDetector(frames, player_detections, ball_detections).segment_penalty_phases(
             frames_before_kick=emb.kick_frames_before,
             frames_after_kick=emb.kick_frames_after,
@@ -97,7 +99,11 @@ class KickerPoseExtractor:
             n_running=emb.runup_frames, n_kicking=emb.kick_frames_before + emb.kick_frames_after)
         frame_indices = np.concatenate([sampled['running_frames'], sampled['kicking_frames']]).astype(int)
         boxes = self.kicker_boxes(player_detections, len(frames))
+        return self.estimate_pose(frames, frame_indices, boxes, int(segmentation['kick_frame']))
 
+    def estimate_pose(self, frames: np.ndarray, frame_indices: np.ndarray, boxes: Sequence[Box],
+                      kick_frame: int) -> Dict:
+        """Pose on the given frames; ``boxes`` holds the kicker box of every frame of the clip."""
         keypoints = np.full((len(frame_indices), len(LANDMARK_NAMES), 4), np.nan, dtype=np.float32)
         world_keypoints = np.full_like(keypoints, np.nan)
         crops, crop_origins, crop_scales = [], [], []
@@ -132,7 +138,7 @@ class KickerPoseExtractor:
             'usable': usable,
             'frame_indices': frame_indices,
             'kicker_boxes': np.array([boxes[i] for i in frame_indices], dtype=np.float32),
-            'kick_frame': int(segmentation['kick_frame']),
+            'kick_frame': kick_frame,
             'frame_size': np.array(frames.shape[1:3]),
             'crop_origins': np.array(crop_origins, dtype=np.float32),
             'crop_scales': np.array(crop_scales, dtype=np.float32),
@@ -142,7 +148,7 @@ class KickerPoseExtractor:
 
 def draw_pose_sheet(result: Dict, picks: Optional[List[int]] = None, tile: int = 384) -> np.ndarray:
     """One row of tight crops with the skeleton drawn, for visual inspection."""
-    picks = picks or [0, 16, 31, 40, len(result['crops']) - 1]
+    picks = picks or np.linspace(0, len(result['crops']) - 1, 5, dtype=int).tolist()
     connections = mp.solutions.pose.POSE_CONNECTIONS
     tiles = []
     for t in picks:

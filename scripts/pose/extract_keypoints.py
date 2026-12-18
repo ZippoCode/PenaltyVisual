@@ -11,6 +11,11 @@ Clips that already have an output file are skipped unless ``--force`` is given.
 With ``--redo_below N``, existing clips with fewer than N usable frames are
 recomputed (e.g. with a lower ``--min_confidence``); the new file replaces the
 old one only if it has more usable frames.
+
+With ``--crops_dir``, the frames, the kick frame and the kicker boxes come from the
+files written by ``scripts/embeddings/save_kicker_crops.py``: the pose covers the
+frames up to the contact (T varies, padding frames are left out) and nothing is
+detected again, except the kicker in the frames where they were lost.
 """
 import argparse
 import time
@@ -21,7 +26,25 @@ import numpy as np
 import pandas as pd
 
 from penalty_visual.processing.kicker_pose import LANDMARK_NAMES, KickerPoseExtractor, draw_pose_sheet, usable_frames
+from penalty_visual.processing.video_processor import VideoProcessor
+from penalty_visual.tracking.kicker_gap_filler import KickerGapFiller, drop_outliers
 from penalty_visual.utils import Config, logger
+
+
+def extract_from_crops(extractor: KickerPoseExtractor, filler: KickerGapFiller, video_path: Path,
+                       crops_path: Path) -> dict:
+    """Pose on the frames of a saved crop, with the same kicker boxes."""
+    with np.load(crops_path, allow_pickle=True) as saved:
+        frame_indices, kick_frame = np.unique(saved['frame_indices']), int(saved['kick_frame'])
+        boxes = drop_outliers(saved['kicker_boxes'])
+    with VideoProcessor(str(video_path)) as vp:
+        frames = vp.extract_all_frames_as_array()
+    if len(frames) != len(boxes):
+        raise ValueError("The video has changed since the crops were saved")
+    boxes = filler.fill(frames, boxes, int(frame_indices[0]), kick_frame)
+    known = np.where(np.isfinite(boxes[:kick_frame, 0]))[0]
+    nearest = [known[np.abs(known - t).argmin()] for t in range(len(frames))]
+    return extractor.estimate_pose(frames, frame_indices, boxes[nearest], kick_frame)
 
 
 def main() -> None:
@@ -35,6 +58,10 @@ def main() -> None:
                         help='MediaPipe min detection/tracking confidence')
     parser.add_argument('--redo_below', type=int, default=None,
                         help='Recompute existing clips with fewer usable frames than this; keep the result only if better')
+    parser.add_argument('--crops_dir', type=Path, default=None,
+                        help='Use the frames and kicker boxes saved here by save_kicker_crops.py')
+    parser.add_argument('--person_weights', default='checkpoints/yolo11x-pose.pt',
+                        help='With --crops_dir: person detector for the frames where the kicker was lost')
     args = parser.parse_args()
 
     config = Config.from_yaml(args.config)
@@ -46,12 +73,16 @@ def main() -> None:
 
     annotations = pd.read_csv(args.annotations)
     extractor = KickerPoseExtractor(args.config, min_confidence=args.min_confidence)
+    filler = KickerGapFiller(args.person_weights) if args.crops_dir else None
     done, skipped, failed = 0, 0, []
     start = time.time()
 
     for i, row in enumerate(annotations.itertuples(index=False), 1):
         clip = Path(row.video_file).stem
         output_path = output_dir / f"{clip}.npz"
+        if args.crops_dir and not (args.crops_dir / f"{clip}.npz").exists():
+            skipped += 1
+            continue
         previous_usable = None
         if output_path.exists() and not args.force:
             if args.redo_below is None:
@@ -62,7 +93,11 @@ def main() -> None:
                 skipped += 1
                 continue
         try:
-            result = extractor.extract(str(Path(config.paths.videos_dir) / row.video_file))
+            video_path = Path(config.paths.videos_dir) / row.video_file
+            if args.crops_dir:
+                result = extract_from_crops(extractor, filler, video_path, args.crops_dir / f"{clip}.npz")
+            else:
+                result = extractor.extract(str(video_path))
             if previous_usable is not None and int(result['usable'].sum()) <= previous_usable:
                 skipped += 1
                 logger.info(f"KEPT [{i}/{len(annotations)}] {clip}: no gain "
