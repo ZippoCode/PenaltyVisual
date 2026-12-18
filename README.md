@@ -160,7 +160,14 @@ Train with a stratified train/val/test split (70 / 15 / 15):
 python scripts/train/run_train.py --config configs/config.yaml
 ```
 
-> 10-fold cross-validation (`scripts/train/run_train_kfold.py`) is **not working yet**: the script still refers to functions that no longer exist and is being rewritten.
+To fine-tune the last blocks of MViTv2-S on the kicker crops, with 5-fold cross-validation:
+
+```bash
+python scripts/embeddings/save_kicker_crops.py
+python scripts/train/run_train_kfold.py
+```
+
+Add `--group_size 20` to keep blocks of 20 consecutive clips, mostly cut from the same footage, in one fold.
 
 ---
 
@@ -183,7 +190,7 @@ PenaltyVisual/
 │   ├── pose/                            # Extract the kicker's pose keypoints
 │   ├── train/
 │   │   ├── run_train.py                 # Stage 3: train/val/test split
-│   │   ├── run_train_kfold.py           # Stage 3: 10-fold cross-validation (not working yet)
+│   │   ├── run_train_kfold.py           # Fine-tune MViTv2-S on the crops, k-fold CV
 │   │   └── train_yolo.py                # Fine-tune YOLO on ball / player
 │   └── diagnostics/                     # Inspect model inputs, probe embeddings for signal
 ├── src/penalty_visual/

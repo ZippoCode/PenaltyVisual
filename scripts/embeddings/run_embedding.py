@@ -1,4 +1,5 @@
 import argparse
+import numpy as np
 import pandas as pd
 from pathlib import Path
 
@@ -30,10 +31,25 @@ def get_unprocessed_videos(annotations_path: str, output_dir: Path) -> str:
     return annotations_path
 
 
+def embed_saved_crops(crops_dir: Path, output_dir: Path, extractor, kick_frames: int) -> None:
+    """Embed the crops written by save_kicker_crops.py: the whole run-up and its last ``kick_frames`` frames."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    paths = sorted(crops_dir.glob('*.npz'))
+    for path in paths:
+        with np.load(path, allow_pickle=True) as data:
+            frames, metadata = data['frames'][..., ::-1], data['metadata']  # the extractor expects BGR
+        embeddings = extractor.process_penalty_kick(frames, frames[-kick_frames:])
+        np.savez(output_dir / path.name, running_embeddings=embeddings['running_embedding'].numpy(),
+                 kicking_embeddings=embeddings['kicking_embedding'].numpy(), metadata=metadata)
+    logger.info(f"Embedded {len(paths)} clips from {crops_dir} to {output_dir}")
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--config', type=str, required=True)
-    parser.add_argument('--annotations', type=str, required=True)
+    parser.add_argument('--annotations', type=str, default='data/annotations.csv')
+    parser.add_argument('--crops_dir', type=str, default=None,
+                        help='Embed the crops saved here by save_kicker_crops.py instead of processing the videos')
     parser.add_argument('--output_dir', type=str, required=False, default='embeddings')
     parser.add_argument('--force', action='store_true', default=False, help='Force reprocessing of existing embeddings')
 
@@ -42,6 +58,11 @@ if __name__ == '__main__':
     config = Config.from_yaml(args.config)
     output_dir = Path(args.output_dir)
     device = get_device()
+
+    if args.crops_dir:
+        embed_saved_crops(Path(args.crops_dir), output_dir, get_har_embeddings_extractor(config),
+                          config.embedding.kick_frames_before)
+        exit(0)
 
     if not args.force:
         annotations_path = get_unprocessed_videos(args.annotations, output_dir)

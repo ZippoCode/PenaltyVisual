@@ -1,231 +1,238 @@
+"""Fine-tune MViTv2-S on the kicker crops with stratified k-fold cross-validation.
+
+The clips are the ones written by ``scripts/embeddings/save_kicker_crops.py``; the
+labels come from the annotations CSV. The Kinetics-400 backbone stays frozen except
+for its last ``--trainable_blocks`` blocks and a new classification head.
+
+Each fold trains for a fixed number of epochs and is scored on the model of the last
+epoch, so the held-out clips never choose the epoch. Two baselines are computed on the
+same folds: the majority class and a logistic regression on the kicking foot only.
+
+Clips cut from the same footage can share kicker, pitch and camera. ``--group_size N``
+keeps every block of N consecutive clip numbers in one fold, so the model is never
+scored on footage it was trained on (blocks approximate the footage).
+
+Augmentation is light (small crop, shift, brightness, contrast, frame jitter). Clips
+are never mirrored: that would swap left and right, and the kicking foot.
+
+Writes to ``--output_dir``: ``predictions.csv`` (the probabilities of every clip when
+it was held out), ``history.csv`` (one row per fold and epoch) and ``results.json``.
+"""
 import argparse
 import json
-import warnings
+import math
+import time
 from pathlib import Path
+from typing import Dict, List
 
 import numpy as np
+import pandas as pd
 import torch
-from penalty_visual.config.config import Config
-from penalty_visual.config.training_config import get_training_config
-from penalty_visual.dataset.dataloaders import create_dataloaders_from_fold
-from penalty_visual.dataset.dataset_utils import create_kfold_splits
-from penalty_visual.models.losses import get_loss_function
-from penalty_visual.models.metrics import MetricsCalculator
-from penalty_visual.models.optimizer import get_optimizer, get_scheduler
-from penalty_visual.models.two_stream_classifier import PenaltyKickClassifier
-from penalty_visual.training.trainer import Trainer
-from penalty_visual.utils.logger import logger
+import torch.nn as nn
+import torch.nn.functional as F
+from sklearn.dummy import DummyClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
+from torchvision.models.video import MViT_V2_S_Weights, mvit_v2_s
+
+from penalty_visual.utils import logger
 from penalty_visual.utils.seed import set_seed
-from penalty_visual.utils.wandb_logger import WandBLogger
 
-warnings.filterwarnings("ignore", category=UserWarning, module="pydantic._internal._generate_schema")
-
-
-def train_single_fold(fold_idx, fold_data, config, device):
-    logger.info(f"\n{'=' * 60}")
-    logger.info(f"FOLD {fold_idx}")
-    logger.info(f"{'=' * 60}")
-
-    set_seed(config.seed + fold_idx)
-
-    train_loader, val_loader, test_loader, dataset_info = create_dataloaders_from_fold(
-        fold_data=fold_data,
-        batch_size=config.data.batch_size,
-        num_workers=config.data.num_workers
-    )
-
-    wandb_logger = WandBLogger(
-        experiment_name=f"{config.experiment_name}_fold{fold_idx}",
-        config={
-            "fold": fold_idx,
-            "learning_rate": config.training.learning_rate,
-            "batch_size": config.data.batch_size,
-            "num_epochs": config.training.num_epochs,
-            "optimizer": config.training.optimizer,
-            "scheduler": config.training.scheduler,
-            "hidden_size": config.model.hidden_size,
-            "dropout": config.model.dropout,
-            "seed": config.seed + fold_idx,
-            "train_samples": dataset_info['train_samples'],
-            "val_samples": dataset_info['val_samples'],
-            "test_samples": dataset_info['test_samples'],
-            "num_classes": dataset_info['num_classes']
-        }
-    )
-
-    model = PenaltyKickClassifier(
-        embedding_size=config.model.input_size,
-        hidden_size=config.model.hidden_size,
-        num_classes=config.model.num_classes,
-        dropout=config.model.dropout,
-        metadata_size=config.model.metadata_size
-    )
-    model = model.to(device)
-
-    wandb_logger.watch_model(model)
-
-    criterion = get_loss_function(
-        num_classes=config.model.num_classes,
-        labels=train_loader.dataset.labels,
-        device=device
-    )
-
-    optimizer = get_optimizer(
-        model.parameters(),
-        lr=config.training.learning_rate,
-        weight_decay=config.training.weight_decay,
-    )
-
-    scheduler = get_scheduler(
-        optimizer=optimizer,
-        patience=config.training.scheduler_patience,
-        factor=config.training.scheduler_factor
-    )
-
-    metrics_calculator = MetricsCalculator(
-        num_classes=config.model.num_classes,
-        class_names=list(dataset_info['label_mapping'].keys()),
-        device=device
-    )
-
-    fold_checkpoint_dir = Path(config.checkpoint_dir) / f"fold_{fold_idx}"
-    fold_checkpoint_dir.mkdir(parents=True, exist_ok=True)
-
-    trainer = Trainer(
-        model=model,
-        criterion=criterion,
-        optimizer=optimizer,
-        scheduler=scheduler,
-        metrics_calculator=metrics_calculator,
-        device=device,
-        checkpoint_dir=str(fold_checkpoint_dir),
-        gradient_clip_val=config.training.gradient_clip_val,
-        mixed_precision=config.training.mixed_precision,
-        wandb_logger=wandb_logger
-    )
-
-    logger.info(
-        f"Train: {dataset_info['train_samples']}, Val: {dataset_info['val_samples']}, Test: {dataset_info['test_samples']}")
-
-    best_val_accuracy = trainer.train(
-        train_loader=train_loader,
-        val_loader=val_loader,
-        num_epochs=config.training.num_epochs,
-        early_stopping_patience=config.training.early_stopping_patience
-    )
-
-    best_checkpoint = fold_checkpoint_dir / "best_model.pth"
-    if best_checkpoint.exists():
-        checkpoint = torch.load(best_checkpoint, map_location=device, weights_only=False)
-        model.load_state_dict(checkpoint['model_state_dict'])
-
-    test_metrics = trainer.evaluate(test_loader, phase='test')
-
-    wandb_logger.finish()
-
-    results = {
-        'fold': fold_idx,
-        'best_val_accuracy': best_val_accuracy,
-        'test_accuracy': test_metrics['accuracy'],
-        'test_precision_macro': test_metrics['precision_macro'],
-        'test_precision_weighted': test_metrics['precision_weighted'],
-        'test_recall_macro': test_metrics['recall_macro'],
-        'test_recall_weighted': test_metrics['recall_weighted'],
-        'test_f1_macro': test_metrics['f1_macro'],
-        'test_f1_weighted': test_metrics['f1_weighted']
-    }
-
-    logger.info(
-        f"Fold {fold_idx}: Val Acc={best_val_accuracy:.4f}, Test Acc={test_metrics['accuracy']:.4f}, F1={test_metrics['f1_macro']:.4f}")
-
-    return results
+NUM_FRAMES = 16
+MEAN, STD = 0.45, 0.225  # preprocessing of the Kinetics-400 weights
 
 
-def run_kfold_cross_validation(config: Config, device):
-    logger.info(f"\n{'=' * 60}")
-    logger.info("K-FOLD CROSS-VALIDATION")
-    logger.info(f"{'=' * 60}")
-    logger.info(f"Experiment: {config.experiment_name}")
-    logger.info(f"Folds: {config.data.n_folds}")
-    logger.info(f"Epochs: {config.training.num_epochs}")
-    logger.info(f"Batch size: {config.data.batch_size}")
-
-    folds = create_kfold_splits(
-        data_dir=str(config.paths.data_dir),
-        n_folds=config.data.n_folds
-    )
-
-    all_results = []
-
-    for fold_idx in range(config.data.n_folds):
-        fold_results = train_single_fold(fold_idx, folds[fold_idx], config, device)
-        all_results.append(fold_results)
-
-    logger.info(f"\n{'=' * 60}")
-    logger.info("SUMMARY")
-    logger.info(f"{'=' * 60}")
-
-    val_accs = [r['best_val_accuracy'] for r in all_results]
-    test_accs = [r['test_accuracy'] for r in all_results]
-    test_precs = [r['test_precision'] for r in all_results]
-    test_recs = [r['test_recall'] for r in all_results]
-    test_f1s = [r['test_f1'] for r in all_results]
-
-    summary = {
-        'experiment_name': config.experiment_name,
-        'n_folds': config.data.n_folds,
-        'fold_results': all_results,
-        'mean_val_accuracy': float(np.mean(val_accs)),
-        'std_val_accuracy': float(np.std(val_accs)),
-        'mean_test_accuracy': float(np.mean(test_accs)),
-        'std_test_accuracy': float(np.std(test_accs)),
-        'mean_test_precision': float(np.mean(test_precs)),
-        'std_test_precision': float(np.std(test_precs)),
-        'mean_test_recall': float(np.mean(test_recs)),
-        'std_test_recall': float(np.std(test_recs)),
-        'mean_test_f1': float(np.mean(test_f1s)),
-        'std_test_f1': float(np.std(test_f1s))
-    }
-
-    logger.info(f"\nVal Accuracy: {summary['mean_val_accuracy']:.4f} ± {summary['std_val_accuracy']:.4f}")
-    logger.info(f"Test Accuracy: {summary['mean_test_accuracy']:.4f} ± {summary['std_test_accuracy']:.4f}")
-    logger.info(f"Test Precision: {summary['mean_test_precision']:.4f} ± {summary['std_test_precision']:.4f}")
-    logger.info(f"Test Recall: {summary['mean_test_recall']:.4f} ± {summary['std_test_recall']:.4f}")
-    logger.info(f"Test F1: {summary['mean_test_f1']:.4f} ± {summary['std_test_f1']:.4f}")
-
-    logger.info(f"\nPer-fold:")
-    for r in all_results:
-        logger.info(
-            f"  Fold {r['fold']}: Val={r['best_val_accuracy']:.4f}, Test={r['test_accuracy']:.4f}, F1={r['test_f1']:.4f}")
-
-    results_dir = Path(config.checkpoint_dir) / "kfold_results"
-    results_dir.mkdir(parents=True, exist_ok=True)
-    results_file = results_dir / "cv_results.json"
-
-    with open(results_file, 'w') as f:
-        json.dump(summary, f, indent=2)
-
-    logger.info(f"\nResults saved: {results_file}")
-    logger.info(f"{'=' * 60}")
-
-    return summary
+def load_clips(crops_dir: Path, names: List[str]) -> torch.Tensor:
+    """All the crops in memory: (N, T, H, W, 3) RGB uint8."""
+    clips = []
+    for name in names:
+        with np.load(crops_dir / f"{name}.npz", allow_pickle=True) as data:
+            clips.append(torch.from_numpy(data['frames']))
+    return torch.stack(clips)
 
 
-def main():
-    parser = argparse.ArgumentParser(description='K-Fold Cross-Validation Training')
-    parser.add_argument('--config', type=Path, required=True, help='Config YAML file')
+def build_model(num_classes: int, trainable_blocks: int, dropout: float) -> nn.Module:
+    model = mvit_v2_s(weights=MViT_V2_S_Weights.KINETICS400_V1)
+    model.requires_grad_(False)
+    model.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(model.head[1].in_features, num_classes))
+    for module in trainable_modules(model, trainable_blocks):
+        module.requires_grad_(True)
+    return model
+
+
+def trainable_modules(model: nn.Module, trainable_blocks: int) -> List[nn.Module]:
+    blocks = list(model.blocks)[len(model.blocks) - trainable_blocks:]
+    return [*blocks, model.norm, model.head]
+
+
+def set_train_mode(model: nn.Module, trainable_blocks: int) -> None:
+    """Dropout and stochastic depth only in the part that is trained."""
+    model.eval()
+    for module in trainable_modules(model, trainable_blocks):
+        module.train()
+
+
+def prepare_batch(clips: torch.Tensor, device: torch.device, augment: bool) -> torch.Tensor:
+    """(B, T, H, W, 3) uint8 to the model input (B, 3, 16, H, W): 16 evenly spaced frames, the last one included."""
+    batch, total = clips.shape[:2]
+    index = torch.linspace(1, total - 1, NUM_FRAMES).round().long().expand(batch, -1)
+    if augment:
+        index = index - torch.randint(0, 2, index.shape)
+    clips = clips[torch.arange(batch)[:, None], index].to(device, non_blocking=True)
+    x = clips.permute(0, 4, 1, 2, 3).float() / 255
+    if augment:
+        x = augment_batch(x)
+    return (x - MEAN) / STD
+
+
+def augment_batch(x: torch.Tensor) -> torch.Tensor:
+    """Random zoom, shift, brightness and contrast, the same for all the frames of a clip."""
+    batch, channels, frames, height, width = x.shape
+
+    def uniform(low: float, high: float) -> torch.Tensor:
+        return torch.empty(batch, device=x.device).uniform_(low, high)
+
+    zoom = uniform(0.8, 1.0)
+    theta = torch.zeros(batch, 2, 3, device=x.device)
+    theta[:, 0, 0] = theta[:, 1, 1] = zoom
+    theta[:, 0, 2], theta[:, 1, 2] = uniform(-0.1, 0.1), uniform(-0.1, 0.1)
+    grid = F.affine_grid(theta, (batch, channels, height, width), align_corners=False)
+    grid = grid.repeat_interleave(frames, dim=0)
+    flat = x.transpose(1, 2).reshape(batch * frames, channels, height, width)
+    flat = F.grid_sample(flat, grid, padding_mode='border', align_corners=False)
+    x = flat.reshape(batch, frames, channels, height, width).transpose(1, 2)
+    mean = x.mean(dim=(1, 2, 3, 4), keepdim=True)
+    contrast, brightness = (uniform(0.7, 1.3).view(-1, 1, 1, 1, 1) for _ in range(2))
+    return (((x - mean) * contrast + mean) * brightness).clamp(0, 1)
+
+
+@torch.no_grad()
+def predict(model: nn.Module, clips: torch.Tensor, device: torch.device, batch_size: int) -> np.ndarray:
+    model.eval()
+    probabilities = []
+    for chunk in clips.split(batch_size):
+        with torch.autocast(device.type, dtype=torch.bfloat16):
+            logits = model(prepare_batch(chunk, device, augment=False))
+        probabilities.append(logits.float().softmax(dim=1).cpu())
+    return torch.cat(probabilities).numpy()
+
+
+def train_fold(clips: torch.Tensor, labels: np.ndarray, train: np.ndarray, test: np.ndarray, num_classes: int,
+               args: argparse.Namespace, device: torch.device) -> tuple:
+    """Train on one fold; returns the probabilities of the held-out clips and the history."""
+    model = build_model(num_classes, args.trainable_blocks, args.dropout).to(device)
+    backbone = [p for n, p in model.named_parameters() if p.requires_grad and not n.startswith('head')]
+    optimizer = torch.optim.AdamW([{'params': backbone, 'lr': args.learning_rate},
+                                   {'params': model.head.parameters(), 'lr': args.learning_rate * 10}],
+                                  weight_decay=args.weight_decay)
+    steps_per_epoch = math.ceil(len(train) / args.batch_size)
+    total_steps, warmup = args.epochs * steps_per_epoch, steps_per_epoch
+    scheduler = torch.optim.lr_scheduler.LambdaLR(
+        optimizer, lambda step: min(1.0, (step + 1) / warmup) * 0.5 * (1 + math.cos(math.pi * step / total_steps)))
+    targets = torch.from_numpy(labels)
+    history, probabilities = [], None
+
+    for epoch in range(1, args.epochs + 1):
+        set_train_mode(model, args.trainable_blocks)
+        start, loss_sum, correct = time.time(), 0.0, 0
+        for chunk in torch.from_numpy(np.random.permutation(train)).split(args.batch_size):
+            y = targets[chunk].to(device)
+            with torch.autocast(device.type, dtype=torch.bfloat16):
+                logits = model(prepare_batch(clips[chunk], device, augment=True))
+            loss = F.cross_entropy(logits.float(), y, label_smoothing=args.label_smoothing)
+            optimizer.zero_grad(set_to_none=True)
+            loss.backward()
+            nn.utils.clip_grad_norm_(backbone + list(model.head.parameters()), 1.0)
+            optimizer.step()
+            scheduler.step()
+            loss_sum += loss.item() * len(chunk)
+            correct += int((logits.argmax(1) == y).sum())
+        probabilities = predict(model, clips[test], device, args.batch_size)
+        row = {'epoch': epoch, 'train_loss': loss_sum / len(train), 'train_accuracy': correct / len(train),
+               'test_loss': float(-np.log(probabilities[np.arange(len(test)), labels[test]] + 1e-9).mean()),
+               'test_accuracy': float((probabilities.argmax(1) == labels[test]).mean())}
+        history.append(row)
+        logger.info(f"epoch {epoch}/{args.epochs}: train loss {row['train_loss']:.3f} acc {row['train_accuracy']:.3f}"
+                    f" | test loss {row['test_loss']:.3f} acc {row['test_accuracy']:.3f} ({time.time() - start:.0f}s)")
+    return probabilities, history
+
+
+def make_folds(clip_names: pd.Series, labels: np.ndarray, args: argparse.Namespace) -> List[tuple]:
+    if args.group_size:
+        groups = clip_names.str.extract(r'(\d+)$', expand=False).astype(int).to_numpy() // args.group_size
+        splitter = StratifiedGroupKFold(args.folds, shuffle=True, random_state=args.seed)
+        return list(splitter.split(labels, labels, groups))
+    return list(StratifiedKFold(args.folds, shuffle=True, random_state=args.seed).split(labels, labels))
+
+
+def baseline_accuracy(foot: np.ndarray, labels: np.ndarray, train: np.ndarray, test: np.ndarray) -> Dict:
+    models = {'majority': DummyClassifier(strategy='most_frequent'), 'foot_only': LogisticRegression()}
+    return {name: float(model.fit(foot[train], labels[train]).score(foot[test], labels[test]))
+            for name, model in models.items()}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--crops_dir', type=Path, default=Path('data/kicker_crops'))
+    parser.add_argument('--annotations', default='data/annotations.csv')
+    parser.add_argument('--output_dir', type=Path, default=Path('output/finetune'))
+    parser.add_argument('--label', default='side', help='Annotation column to predict')
+    parser.add_argument('--classes', nargs='+', default=None, help='Use only these classes, e.g. left right')
+    parser.add_argument('--drop_last', type=int, default=0,
+                        help='Leave out the last N frames before the contact')
+    parser.add_argument('--folds', type=int, default=5)
+    parser.add_argument('--group_size', type=int, default=0,
+                        help='Keep blocks of N consecutive clip numbers in the same fold (0: no grouping)')
+    parser.add_argument('--only_folds', type=int, nargs='+', default=None, help='Run only these folds (from 0)')
+    parser.add_argument('--epochs', type=int, default=15)
+    parser.add_argument('--batch_size', type=int, default=16)
+    parser.add_argument('--trainable_blocks', type=int, default=2)
+    parser.add_argument('--learning_rate', type=float, default=1e-4, help='Backbone; the head uses 10 times more')
+    parser.add_argument('--weight_decay', type=float, default=0.05)
+    parser.add_argument('--dropout', type=float, default=0.5)
+    parser.add_argument('--label_smoothing', type=float, default=0.1)
+    parser.add_argument('--seed', type=int, default=42)
     args = parser.parse_args()
 
-    config = get_training_config(args.config)
-    device = torch.device(config.device)
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    annotations = pd.read_csv(args.annotations)
+    annotations['clip'] = annotations['video_file'].map(lambda name: Path(name).stem)
+    annotations = annotations[[(args.crops_dir / f"{clip}.npz").exists() for clip in annotations['clip']]]
+    if args.classes:
+        annotations = annotations[annotations[args.label].isin(args.classes)]
+    annotations = annotations.reset_index(drop=True)
+    classes = sorted(annotations[args.label].unique())
+    labels = annotations[args.label].map(classes.index).to_numpy()
+    foot = pd.get_dummies(annotations['foot']).to_numpy(dtype=float)
+    clips = load_clips(args.crops_dir, annotations['clip'].tolist())
+    clips = clips[:, :clips.shape[1] - args.drop_last]
+    logger.info(f"{len(clips)} clips, classes {dict(annotations[args.label].value_counts())}, device {device}")
 
-    logger.info(f"Device: {device}")
-    set_seed(config.seed)
-
-    summary = run_kfold_cross_validation(config, device)
-
-    logger.info(
-        f"\nCompleted! Final Test Accuracy: {summary['mean_test_accuracy']:.4f} ± {summary['std_test_accuracy']:.4f}")
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    folds = make_folds(annotations['clip'], labels, args)
+    results, histories, predictions = [], [], []
+    for fold in args.only_folds if args.only_folds is not None else range(args.folds):
+        train, test = folds[fold]
+        logger.info(f"Fold {fold + 1}/{args.folds}: {len(train)} training clips, {len(test)} held out")
+        set_seed(args.seed + fold)
+        probabilities, history = train_fold(clips, labels, train, test, len(classes), args, device)
+        results.append({'fold': fold, 'model': history[-1]['test_accuracy'],
+                        **baseline_accuracy(foot, labels, train, test)})
+        histories += [{'fold': fold, **row} for row in history]
+        held_out = annotations.loc[test, ['clip', args.label]].rename(columns={args.label: 'label'})
+        predictions.append(held_out.assign(fold=fold, **{f"p_{c}": probabilities[:, i]
+                                                         for i, c in enumerate(classes)}))
+        logger.info(f"Fold {fold + 1}: " + ", ".join(f"{k} {v:.3f}" for k, v in results[-1].items() if k != 'fold'))
+        # Saved after every fold, so an interrupted run keeps the finished ones.
+        pd.DataFrame(histories).to_csv(args.output_dir / 'history.csv', index=False)
+        pd.concat(predictions).to_csv(args.output_dir / 'predictions.csv', index=False)
+        summary = {name: {'mean': round(float(np.mean([r[name] for r in results])), 4),
+                          'std': round(float(np.std([r[name] for r in results])), 4)}
+                   for name in ('model', 'foot_only', 'majority')}
+        (args.output_dir / 'results.json').write_text(json.dumps(
+            {'clips': len(clips), 'classes': classes, 'summary': summary, 'folds': results,
+             'arguments': {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}}, indent=2))
+    logger.info("Summary: " + ", ".join(f"{k} {v['mean']:.3f} ± {v['std']:.3f}" for k, v in summary.items()))
 
 
 if __name__ == '__main__':

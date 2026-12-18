@@ -220,3 +220,43 @@
 - **Alternative:** lasciare i buchi e interpolare la posizione (scartata: in circa 50 clip il tiratore spariva negli ultimi frame e usciva dal ritaglio).
 - **Verifica:** primo, medio e ultimo fotogramma di tutte le clip guardati a vista.
 - **Limiti noti:** in 284, 323, 357, 552, 596 e 646 alcuni frame iniziali o centrali mostrano un'altra persona; nella 568 il tiratore esce dal bordo alla fine; 551, 554 e 556 iniziano con una dissolvenza dal nero. 20 clip hanno meno di 16 frame veri.
+
+## 2026-12-18 — Probe di MViTv2 sui ritagli corretti: ancora nessun segnale
+- **Decisione:** si procede con il fine-tuning; gli embedding di MViTv2 congelato non bastano nemmeno con i ritagli che arrivano al contatto.
+- **Misurato:** 638 clip, 10-fold ripetuta 5 volte. 3 classi: embedding 37,8%, classe più frequente 42,5%, solo piede 46,9%. Sinistra/destra: 47,4%, contro 51,1% e 56,4%. Sulle stesse 637 clip i ritagli vecchi danno 38,0% e 48,6%. Con più regolarizzazione (C da 0,1 a 0,0001) si arriva al massimo a 40,8% e 49,9%.
+- **Controllo del metodo:** dagli stessi embedding si riconoscono l'inquadratura (accuratezza bilanciata 85%) e, meno bene, il piede con cui il tiratore calcia (67%). Il test quindi funziona, ma gli embedding descrivono poco i dettagli del corpo.
+- **Non dimostrato:** che il segnale non esista. Il test dice solo che un modello non addestrato sul compito non lo mostra.
+- **Come rifarlo:** `run_embedding.py --crops_dir data/kicker_crops`, poi `probe_embeddings.py`. Gli embedding nuovi non sono stati salvati in `data/`.
+
+## 2026-12-18 — Fine-tuning di MViTv2-S: primo segnale debole su sinistra/destra, da confermare
+- **Cosa:** `run_train_kfold.py` riscritto per addestrare gli ultimi 2 blocchi e la testa di MViTv2-S sui ritagli (5 fold, 15 epoche fisse, seed 42). La versione precedente non partiva.
+- **Misurato, 3 classi (638 clip):** modello 42,8%, classe più frequente 42,5%, solo piede 46,9%. Nessun segnale; la classe `center` viene quasi sempre sbagliata (6 su 108).
+- **Misurato, sinistra/destra (530 clip):** modello 54,9%, classe più frequente 51,1%, solo piede 56,4%. AUC 0,579 (0,5 = caso; permutazione p=0,001). Non dipende dal piede: tra i soli destri AUC 0,579 (p=0,003). Modello e piede insieme 58,1–58,5%, contro 55,9% attesi se il modello non aggiungesse niente (p=0,006).
+- **Dove sta il segnale (analisi esplorativa):** nelle inquadrature diagonali (243 clip, AUC 0,656), non in quelle laterali (257 clip, AUC 0,508).
+- **Controllo del metodo:** lo stesso addestramento sul piede arriva all'87,5% su un fold, contro 78,1% della classe più frequente.
+- **Non ancora escluso:** che il segnale venga da clip in cui il calcio è segnato un frame in ritardo e il pallone si vede già partire; che dipenda da questa divisione delle clip. Serve ripetere con altre divisioni e senza gli ultimi frame.
+
+## 2026-12-18 — Elenchi della pulizia del 2/12 recuperati: confermano quella di oggi
+- **Recuperati dall'altro computer:** `data/removed_duplicates/removed_duplicates.txt` e `data/scene_cuts.txt`.
+- **Duplicati:** le 13 coppie del 2/12 sono tutte tra le 17 tolte oggi, con la stessa clip tenuta.
+- **Stacchi:** le altre clip dell'elenco hanno lo stacco fuori dai 32 frame usati per i ritagli (o sono escluse), quindi non serve tagliarle. La pulizia di oggi ha trovato in più 12 stacchi vicini all'inizio della clip, che il 2/12 non erano stati controllati a vista.
+
+## 2026-12-18 — Verifica del segnale: regge senza gli ultimi frame, ma può dipendere dal filmato di origine
+- **Misurato (sinistra/destra, 530 clip, media di 3 divisioni):** tutti i frame AUC 0,590 (IC 95% 0,541–0,637); senza gli ultimi 3 frame 0,569 (0,522–0,616). Accuratezza media 55,5% e 53,8%, contro 56,4% del solo piede. Diagonale 0,68 / 0,65, laterale 0,52 / 0,51. Il pallone in partenza e la divisione delle clip non spiegano il risultato.
+- **Dubbio emerso:** confrontando solo clip vicine nella numerazione (entro 10, quasi sempre dallo stesso filmato) l'AUC scende a 0,534 (0,470–0,606) con tutti i frame e a 0,498 senza gli ultimi 3. Il modello potrebbe riconoscere il filmato o il tiratore, e non il gesto.
+- **Conclusione provvisoria:** il segnale non è ancora dimostrato. Serve una cross-validation in cui le clip dello stesso filmato stanno tutte nello stesso fold. Anche i risultati precedenti (probe, posa) usavano fold che mescolavano i filmati.
+
+## 2026-12-18 — Cross-validation con i filmati separati: circa metà del segnale sparisce
+- **Cosa:** `run_train_kfold.py --group_size 20`: ogni blocco di 20 clip consecutive sta tutto nello stesso fold (530 clip, 34 blocchi, sinistra/destra, seed 42, 1 e 2; più una prova senza gli ultimi 3 frame con seed 42).
+- **Misurato, tutti i frame (media di 3 divisioni):** AUC 0,549 (IC 95% 0,498–0,599), contro 0,592 con i filmati mescolati. Il calo è 0,04 (0,00–0,09). Accuratezza media 52,8%, contro 56,4% del solo piede. Aggiungere il modello al piede non migliora: 55,2% contro 56,4%.
+- **Misurato, senza gli ultimi 3 frame (una divisione):** AUC 0,537 (0,488–0,584), accuratezza 53,0%.
+- **Per inquadratura (analisi esplorativa):** diagonale 0,635 (0,560–0,708; 243 clip), senza gli ultimi 3 frame 0,601 (0,522–0,681). Laterale 0,479 (0,412–0,545; 257 clip).
+- **Lettura:** parte del segnale precedente veniva dal filmato o dal tiratore. Su tutte le clip quello che resta non si distingue con sicurezza dal caso. Nelle diagonali resta un indizio, ma il sottogruppo è stato scelto guardando i risultati e va confermato su clip nuove.
+- **Limiti:** i blocchi da 20 approssimano i filmati; lo stesso tiratore può comparire in blocchi lontani. La clip 181 viene dalla divisione della 427 e sta in un blocco diverso.
+
+## 2026-12-18 — Strada B (fine-tuning di MViTv2-S sui ritagli): ci si ferma qui
+- **Decisione:** non si prosegue con il fine-tuning di MViTv2-S sui dati attuali. Con i filmati separati non batte la baseline del solo piede (52,8% contro 56,4% su sinistra/destra) e non le aggiunge niente; su 3 classi, con i filmati mescolati, è alla pari con la classe più frequente (42,8% contro 42,5%).
+- **Pista aperta:** le inquadrature diagonali (AUC 0,635 su 243 clip). Da riprendere solo con clip diagonali nuove, usate come verifica indipendente.
+- **Alternative:** provare altri iperparametri o altri modelli sulle stesse clip (scartata: con così pochi dati si rischia di scegliere una configurazione che va bene per caso); continuare subito sulle diagonali (rimandata: servono prima clip nuove).
+- **Regola per le prossime prove:** valutare sempre con i filmati separati (`--group_size 20`) e confrontare con il solo piede.
+- **Non dimostrato:** che dal gesto non si possa prevedere la direzione. Il risultato vale per questo modello e queste clip.

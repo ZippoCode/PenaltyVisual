@@ -5,8 +5,10 @@ are concatenated and a standardised logistic regression is evaluated with
 stratified k-fold cross-validation. Only clips present in every directory are
 used, with the same folds, so the directories are compared on equal terms.
 Labels come from the annotations CSV (not from the metadata stored in the
-.npz files, which may predate later label fixes). A majority-class baseline is
-computed on the same folds.
+.npz files, which may predate later label fixes). Two baselines are computed on
+the same folds: the majority class and a logistic regression on the kicking foot
+only. With ``--repeats``, the folds are drawn several times and the accuracy is
+averaged over the repetitions; ``std`` is the spread between repetitions.
 """
 import argparse
 import json
@@ -30,18 +32,11 @@ def load_features(directory: Path, clips: List[str]) -> np.ndarray:
     return np.stack(rows)
 
 
-def evaluate(features: np.ndarray, labels: np.ndarray, folds: StratifiedKFold, seed: int) -> Dict:
-    probe = make_pipeline(StandardScaler(), LogisticRegression(max_iter=5000, random_state=seed))
-    scores = cross_val_score(probe, features, labels, cv=folds, scoring='accuracy')
+def evaluate(features: np.ndarray, labels: np.ndarray, folds: List[StratifiedKFold], model) -> Dict:
+    scores = np.array([cross_val_score(model, features, labels, cv=cv, scoring='accuracy', n_jobs=-1).mean()
+                       for cv in folds])
     return {'mean': round(float(scores.mean()), 4), 'std': round(float(scores.std()), 4),
-            'folds': [round(float(s), 4) for s in scores]}
-
-
-def majority(labels: np.ndarray, folds: StratifiedKFold) -> Dict:
-    dummy = np.zeros((len(labels), 1))
-    scores = cross_val_score(DummyClassifier(strategy='most_frequent'), dummy, labels, cv=folds, scoring='accuracy')
-    return {'mean': round(float(scores.mean()), 4), 'std': round(float(scores.std()), 4),
-            'folds': [round(float(s), 4) for s in scores]}
+            'repeats': [round(float(s), 4) for s in scores]}
 
 
 def main() -> None:
@@ -50,6 +45,8 @@ def main() -> None:
     parser.add_argument('--annotations', default='data/annotations.csv')
     parser.add_argument('--label', default='side')
     parser.add_argument('--folds', type=int, default=10)
+    parser.add_argument('--repeats', type=int, default=5, help='Number of times the folds are drawn')
+    parser.add_argument('--regularization', type=float, default=1.0, help='C of the logistic regression')
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--output', type=Path, default=None, help='Optional JSON file for the results')
     args = parser.parse_args()
@@ -70,12 +67,18 @@ def main() -> None:
 
     results = {'clips': len(clips), 'binary_clips': int(binary_mask.sum()), 'tasks': {}}
     features = {str(d): load_features(d, clips) for d in directories}
+    foot = pd.get_dummies(annotations['foot']).to_numpy(dtype=float)
+    probe = make_pipeline(StandardScaler(), LogisticRegression(C=args.regularization, max_iter=5000,
+                                                               random_state=args.seed))
     for task, labels in tasks.items():
         mask = binary_mask if task.startswith('binary') else np.ones(len(clips), dtype=bool)
-        folds = StratifiedKFold(n_splits=args.folds, shuffle=True, random_state=args.seed)
-        task_result = {'majority_baseline': majority(labels, folds)}
+        folds = [StratifiedKFold(n_splits=args.folds, shuffle=True, random_state=args.seed + i)
+                 for i in range(args.repeats)]
+        task_result = {'majority_baseline': evaluate(foot[mask], labels, folds,
+                                                     DummyClassifier(strategy='most_frequent')),
+                       'foot_baseline': evaluate(foot[mask], labels, folds, LogisticRegression())}
         for name, x in features.items():
-            task_result[name] = evaluate(x[mask], labels, folds, args.seed)
+            task_result[name] = evaluate(x[mask], labels, folds, probe)
         results['tasks'][task] = task_result
 
     print(json.dumps({t: {k: f"{v['mean']:.3f} ± {v['std']:.3f}" for k, v in r.items()}
