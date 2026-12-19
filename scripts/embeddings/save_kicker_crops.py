@@ -1,6 +1,7 @@
 """Save kicker-centred crops of the run-up of every clip, ready for video fine-tuning.
 
-One ``<clip>.npz`` per clip is written to ``--output_dir`` with:
+One ``<clip>.npz`` per clip is written to ``--output_dir``, and a preview with 8 of its frames
+to ``<output_dir>/previews/<clip>.jpg``. The ``.npz`` holds:
 ``frames`` (T, 224, 224, 3: RGB uint8), the T frames right before the kick frame
 (T = ``runup_frames`` in the config): the last one is the contact. Then
 ``frame_indices`` (T,), ``n_padded`` (how many leading frames repeat the first one,
@@ -128,7 +129,6 @@ def main() -> None:
     parser.add_argument('--person_weights', default='checkpoints/yolo11x-pose.pt',
                         help='Ultralytics person detector, used where the kicker detector loses the kicker')
     parser.add_argument('--clips', nargs='+', default=None, help='Only these clips, e.g. penalty_001 penalty_031')
-    parser.add_argument('--preview_dir', default=None, help='Optional folder for preview sheets (one JPEG per clip)')
     parser.add_argument('--force', action='store_true', help='Rebuild clips that already have an output file')
     parser.add_argument('--redetect', action='store_true', help='With --force, repeat the detections as well')
     args = parser.parse_args()
@@ -136,9 +136,9 @@ def main() -> None:
     config = Config.from_yaml(args.config)
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    preview_dir = Path(args.preview_dir) if args.preview_dir else None
-    if preview_dir:
-        preview_dir.mkdir(parents=True, exist_ok=True)
+    # Always written with the crops, so that they never show an older version.
+    preview_dir = output_dir / 'previews'
+    preview_dir.mkdir(exist_ok=True)
 
     annotations = pd.read_csv(args.annotations)
     if args.clips:
@@ -177,9 +177,8 @@ def main() -> None:
             with open(partial_path, 'wb') as file:
                 np.savez(file, **result, metadata=np.array(metadata, dtype=object))
             partial_path.replace(output_path)
-            if preview_dir:
-                cv2.imwrite(str(preview_dir / f"{clip}.jpg"), preview_sheet(result['frames']),
-                            [cv2.IMWRITE_JPEG_QUALITY, 85])
+            cv2.imwrite(str(preview_dir / f"{clip}.jpg"), preview_sheet(result['frames']),
+                        [cv2.IMWRITE_JPEG_QUALITY, 85])
             done += 1
             logger.info(f"SUCCESS [{i}/{len(annotations)}] {clip}: kick frame {result['kick_frame']}, "
                         f"({result['kick_source']}), {result['n_padded']} padded, "
