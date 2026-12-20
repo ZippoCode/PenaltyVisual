@@ -19,10 +19,11 @@ passaggi intermedi, resta nella cronologia git: `git show 790fcda:DECISIONS.md`.
 - **Motivazione:** dopo il contatto si vede il pallone in volo, cioè la risposta (data leakage).
 
 ### Come si misura un risultato (2026-12-18)
-- **Decisione:** cross-validation con i filmati separati (`run_train_kfold.py --group_size 20`) e confronto con il solo piede, non solo con la classe più frequente.
+- **Decisione:** cross-validation con i filmati separati (`run_train_kfold.py`, gruppi in `data/clip_groups.csv`) e confronto con il solo piede, non solo con la classe più frequente.
 - **Motivazione:** con i filmati mescolati tra i fold il modello può riconoscere la partita o il tiratore invece del gesto. Separandoli, l'AUC del fine-tuning è scesa da 0,592 a 0,549.
-- **Da fare prima del prossimo addestramento:** per le clip nuove raggruppare con il video di origine, scritto in `clips.csv`, invece che con i numeri. Con la rinumerazione del 2026-12-20 i blocchi da 20 sono cambiati: i risultati precedenti non si possono rifare identici fold per fold.
-- **Limiti:** i blocchi da 20 clip consecutive approssimano i filmati; lo stesso tiratore può comparire in blocchi lontani. In una raccolta le clip vicine sono di partite diverse, ma spesso dello stesso tiratore.
+- **Gruppi (2026-12-20):** `data/clip_groups.csv` mette insieme le clip della stessa partita e quelle delle raccolte con lo stesso tiratore, riconosciute a vista. Un gruppo non viene mai diviso tra addestramento e verifica. Sostituisce i blocchi da 20 numeri consecutivi: i risultati precedenti non si possono rifare identici fold per fold.
+- **Addestramento sul Mac (2026-12-20):** lo script usa anche la GPU del Mac, con precisione standard: quella ridotta dava gradienti infiniti.
+- **Limiti:** le raccolte con tiratori diversi restano un gruppo unico, per prudenza. Lo stesso tiratore può ancora comparire in gruppi diversi, se gioca in più partite.
 
 ### Metadata: solo il piede (2026-11-28)
 - **Decisione:** l'unico metadata dato al modello è `foot`.
@@ -128,6 +129,17 @@ passaggi intermedi, resta nella cronologia git: `git show 790fcda:DECISIONS.md`.
 
 ### Script divisi per scopo (2026-12-16)
 - **Decisione:** `scripts/` contiene punti di ingresso corti, in sottocartelle per scopo; la logica riutilizzabile sta in `src/penalty_visual/`. Gli output delle analisi vanno in `diagnostics/`, ignorata da git perché contiene fotogrammi TV.
+
+### Python 3.12 (2026-12-20)
+- **Decisione:** un solo ambiente con Python 3.12, sul Mac e su Modal; minimo richiesto 3.11. Le librerie principali restano alle stesse versioni.
+- **Motivazione:** Python 3.9 non è più aggiornato e il client di Modal richiede almeno 3.11.
+- **Corretto:** `requirements.txt` chiedeva una versione di OpenCV inesistente.
+
+### Training su GPU a noleggio con Modal (2026-12-20)
+- **Decisione:** `scripts/train/run_modal.py` lancia lo script di training, invariato, su una A10 per ogni fold, tutte insieme. Impostazioni nella sezione `modal` della configurazione.
+- **Alternative:** Mac (troppo lento e sempre sotto sforzo), Kaggle (gratis, con sessioni limitate), RunPod (macchina da spegnere a mano), AWS e Google Cloud (più configurazione), ricalcolare una volta sola la parte congelata (meno variazioni casuali delle immagini).
+- **Motivazione:** si paga solo il tempo usato, con un credito mensile gratuito e un tetto di spesa.
+- **Limiti:** ogni fold si ferma dopo `max_hours`. Se Modal interrompe una macchina, quel fold riparte da capo. I dati vanno solo in un volume privato.
 
 ### Colori e device di MViTv2 (2026-11-28)
 - **Decisione:** i frame di OpenCV (BGR) si convertono in RGB. Per gli embedding si usa CUDA, oppure la CPU in locale.

@@ -8,9 +8,11 @@ Each fold trains for a fixed number of epochs and is scored on the model of the 
 epoch, so the held-out clips never choose the epoch. Two baselines are computed on the
 same folds: the majority class and a logistic regression on the kicking foot only.
 
-Clips cut from the same footage can share kicker, pitch and camera. ``--group_size N``
-keeps every block of N consecutive clip numbers in one fold, so the model is never
-scored on footage it was trained on (blocks approximate the footage).
+Clips of the same match, or of the same kicker in a compilation, share pitch, camera or
+person. ``paths.clip_groups_file`` (video_file, group) says which ones: a group is never
+split between folds, so the model is never scored on footage it was trained on.
+``--ignore_groups`` mixes them. ``--test_groups`` replaces the folds with a single run
+that trains on all the other groups and is scored on these.
 
 Augmentation is light (small crop, shift, brightness, contrast, frame jitter). Clips
 are never mirrored: that would swap left and right, and the kicking foot.
@@ -40,6 +42,23 @@ from penalty_visual.utils import logger
 from penalty_visual.utils.seed import set_seed
 
 NUM_FRAMES = 16
+
+
+class FramePool(nn.Module):
+    """The spatial MaxPool3d of MViTv2 computed frame by frame: same result, and it also runs on MPS."""
+
+    def __init__(self, pool: nn.MaxPool3d):
+        super().__init__()
+        if pool.kernel_size[0] != 1 or pool.stride[0] != 1 or pool.padding[0] != 0:
+            raise ValueError(f"The pooling also covers the time axis: {pool}")
+        self.pool = nn.MaxPool2d(pool.kernel_size[1:], pool.stride[1:], pool.padding[1:])
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        batch, channels, frames, height, width = x.shape
+        x = self.pool(x.transpose(1, 2).reshape(batch * frames, channels, height, width))
+        return x.reshape(batch, frames, channels, *x.shape[-2:]).transpose(1, 2)
+
+
 MEAN, STD = 0.45, 0.225  # preprocessing of the Kinetics-400 weights
 
 
@@ -54,6 +73,9 @@ def load_clips(crops_dir: Path, names: List[str]) -> torch.Tensor:
 
 def build_model(num_classes: int, trainable_blocks: int, dropout: float) -> nn.Module:
     model = mvit_v2_s(weights=MViT_V2_S_Weights.KINETICS400_V1)
+    for block in model.blocks:
+        if block.pool_skip is not None:
+            block.pool_skip.pool = FramePool(block.pool_skip.pool)
     model.requires_grad_(False)
     model.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(model.head[1].in_features, num_classes))
     for module in trainable_modules(model, trainable_blocks):
@@ -100,11 +122,18 @@ def augment_batch(x: torch.Tensor) -> torch.Tensor:
     grid = F.affine_grid(theta, (batch, channels, height, width), align_corners=False)
     grid = grid.repeat_interleave(frames, dim=0)
     flat = x.transpose(1, 2).reshape(batch * frames, channels, height, width)
-    flat = F.grid_sample(flat, grid, padding_mode='border', align_corners=False)
+    # Same as padding_mode='border', which MPS does not support: outside the frame the edge pixels are repeated.
+    edge = 1 - 1 / torch.tensor([width, height], device=x.device)
+    flat = F.grid_sample(flat, grid.clamp(-edge, edge), align_corners=False)
     x = flat.reshape(batch, frames, channels, height, width).transpose(1, 2)
     mean = x.mean(dim=(1, 2, 3, 4), keepdim=True)
     contrast, brightness = (uniform(0.7, 1.3).view(-1, 1, 1, 1, 1) for _ in range(2))
     return (((x - mean) * contrast + mean) * brightness).clamp(0, 1)
+
+
+def autocast(device: torch.device) -> torch.autocast:
+    """Half precision on CUDA only: on MPS bfloat16 gives infinite gradients from time to time."""
+    return torch.autocast(device.type, dtype=torch.bfloat16, enabled=device.type == 'cuda')
 
 
 @torch.no_grad()
@@ -112,7 +141,7 @@ def predict(model: nn.Module, clips: torch.Tensor, device: torch.device, batch_s
     model.eval()
     probabilities = []
     for chunk in clips.split(batch_size):
-        with torch.autocast(device.type, dtype=torch.bfloat16):
+        with autocast(device):
             logits = model(prepare_batch(chunk, device, augment=False))
         probabilities.append(logits.float().softmax(dim=1).cpu())
     return torch.cat(probabilities).numpy()
@@ -138,10 +167,12 @@ def train_fold(clips: torch.Tensor, labels: np.ndarray, train: np.ndarray, test:
         start, loss_sum, correct = time.time(), 0.0, 0
         for chunk in torch.from_numpy(np.random.permutation(train)).split(args.batch_size):
             y = targets[chunk].to(device)
-            with torch.autocast(device.type, dtype=torch.bfloat16):
+            with autocast(device):
                 logits = model(prepare_batch(clips[chunk], device, augment=True))
             loss = F.cross_entropy(logits.float(), y, label_smoothing=args.label_smoothing)
             optimizer.zero_grad(set_to_none=True)
+            if not torch.isfinite(loss):
+                raise RuntimeError(f"The loss is {loss.item()} at epoch {epoch}: training stopped")
             loss.backward()
             nn.utils.clip_grad_norm_(backbone + list(model.head.parameters()), 1.0)
             optimizer.step()
@@ -158,10 +189,13 @@ def train_fold(clips: torch.Tensor, labels: np.ndarray, train: np.ndarray, test:
     return probabilities, history
 
 
-def make_folds(clip_names: pd.Series, labels: np.ndarray, args: argparse.Namespace) -> List[tuple]:
-    if args.group_size:
-        groups = clip_names.str.extract(r'(\d+)$', expand=False).astype(int).to_numpy() // args.group_size
-        splitter = StratifiedGroupKFold(args.folds, shuffle=True, random_state=args.seed)
+def make_folds(groups: np.ndarray, labels: np.ndarray, args: argparse.Namespace) -> List[tuple]:
+    if args.test_groups:
+        held_out = np.isin(groups, args.test_groups)
+        return [(np.flatnonzero(~held_out), np.flatnonzero(held_out))]
+    if not args.ignore_groups:
+        # Not shuffled: the largest groups are placed first, which keeps the folds of similar size.
+        splitter = StratifiedGroupKFold(args.folds)
         return list(splitter.split(labels, labels, groups))
     return list(StratifiedKFold(args.folds, shuffle=True, random_state=args.seed).split(labels, labels))
 
@@ -183,8 +217,9 @@ def main() -> None:
     parser.add_argument('--drop_last', type=int, default=0,
                         help='Leave out the last N frames before the contact')
     parser.add_argument('--folds', type=int, default=5)
-    parser.add_argument('--group_size', type=int, default=0,
-                        help='Keep blocks of N consecutive clip numbers in the same fold (0: no grouping)')
+    parser.add_argument('--ignore_groups', action='store_true', help='Let the clips of a group end up in different folds')
+    parser.add_argument('--test_groups', nargs='+', default=None,
+                        help='Single run: train on the other groups, score on these')
     parser.add_argument('--only_folds', type=int, nargs='+', default=None, help='Run only these folds (from 0)')
     parser.add_argument('--epochs', type=int, default=15)
     parser.add_argument('--batch_size', type=int, default=16)
@@ -196,13 +231,22 @@ def main() -> None:
     parser.add_argument('--seed', type=int, default=42)
     args = parser.parse_args()
     paths = Config.from_yaml(args.config).paths
+    if args.test_groups:
+        args.folds = 1
     args.crops_dir = args.crops_dir or paths.kicker_crops_dir
     args.annotations = args.annotations or paths.annotations_file
     args.output_dir = args.output_dir or paths.finetune_dir
 
-    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    device = torch.device('cuda' if torch.cuda.is_available() else 'mps' if torch.backends.mps.is_available() else 'cpu')
     annotations = pd.read_csv(args.annotations)
     annotations['clip'] = annotations['video_file'].map(lambda name: Path(name).stem)
+    annotations = annotations.merge(pd.read_csv(paths.clip_groups_file), on='video_file', how='left', validate='1:1')
+    if annotations['group'].isna().any():
+        parser.error(f"Clips without a group in {paths.clip_groups_file}: "
+                     f"{', '.join(annotations.loc[annotations['group'].isna(), 'video_file'])}")
+    unknown = set(args.test_groups or []) - set(annotations['group'])
+    if unknown:
+        parser.error(f"Unknown groups: {', '.join(sorted(unknown))}")
     annotations = annotations[[(args.crops_dir / f"{clip}.npz").exists() for clip in annotations['clip']]]
     if args.classes:
         annotations = annotations[annotations[args.label].isin(args.classes)]
@@ -215,7 +259,7 @@ def main() -> None:
     logger.info(f"{len(clips)} clips, classes {dict(annotations[args.label].value_counts())}, device {device}")
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    folds = make_folds(annotations['clip'], labels, args)
+    folds = make_folds(annotations['group'].to_numpy(), labels, args)
     results, histories, predictions = [], [], []
     for fold in args.only_folds if args.only_folds is not None else range(args.folds):
         train, test = folds[fold]

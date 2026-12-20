@@ -2,6 +2,9 @@ imageio-ffmpeg==0.6.0
 python-dotenv==1.1.1
 PyYAML==6.0.3
 seaborn==0.13.2
-roboflow==1.2.10
 yt-dlp[default]==2025.9.26
 wandb==0.22.3
+modal==1.7.1
+jupyter==1.1.1
+# roboflow==1.2.10, needed only by scripts/data/download_dataset.py, is left out on purpose:
+# it installs a second OpenCV without windows over this one. Use a separate environment for it.

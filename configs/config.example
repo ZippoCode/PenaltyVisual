@@ -12,6 +12,7 @@ paths:
   # Dataset
   annotations_file: data/annotations.csv
   kick_frames_file: data/kick_frames.csv                  # checked kick frame of every clip
+  clip_groups_file: data/clip_groups.csv                  # clips of the same match or kicker: never split between folds
   videos_dir: data/penalty_clips
   kicker_crops_dir: data/kicker_crops
   embeddings_dir: data/embeddings
@@ -107,3 +108,14 @@ loss:
   focal_gamma: 2.0
   focal_alpha: null
   label_smoothing: 0.1
+
+# GPUs rented on modal.com (scripts/train/run_modal.py)
+modal:
+  project_dir: /project                                   # code, inside the container
+  volume_dir: /storage                                    # where the volume with data and results is mounted
+  volume_name: penalty-visual
+  gpu: A10
+  cpu: 2                                                  # physical cores
+  memory_gb: 8
+  max_hours: 3                                            # a fold is stopped after this time
+  max_gpus: 5                                             # folds running at the same time

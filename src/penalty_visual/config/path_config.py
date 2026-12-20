@@ -12,6 +12,7 @@ class PathConfig:
     project_root: Path
     annotations_file: Path
     kick_frames_file: Path
+    clip_groups_file: Path
     videos_dir: Path
     kicker_crops_dir: Path
     embeddings_dir: Path

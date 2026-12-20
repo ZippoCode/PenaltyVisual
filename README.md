@@ -106,6 +106,8 @@ Penalty clip
 
 ### 1. Setup
 
+Python 3.11 or 3.12 is required.
+
 ```bash
 python -m venv venv
 source venv/bin/activate        # Windows: .\venv\Scripts\activate
@@ -168,7 +170,15 @@ python scripts/embeddings/save_kicker_crops.py
 python scripts/train/run_train_kfold.py
 ```
 
-Add `--group_size 20` to keep blocks of 20 consecutive clips, mostly cut from the same footage, in one fold.
+Clips of the same match or kicker, listed in `paths.clip_groups_file` (a CSV with `video_file` and `group`), always stay in the same fold; `--ignore_groups` mixes them. `--test_groups` trains once on all the other groups and scores on the given ones.
+
+The same training also runs on rented GPUs, one per fold at the same time, through [Modal](https://modal.com). It needs a Modal account and its client (`pip install -r requirements-dev.txt`); GPU, time limit and volume name are in the `modal` section of the config.
+
+```bash
+modal setup
+modal run scripts/train/run_modal.py::upload
+modal run --detach scripts/train/run_modal.py::train --name my_run --options "--classes left right"
+```
 
 ---
 
@@ -192,6 +202,7 @@ PenaltyVisual/
 │   ├── train/
 │   │   ├── run_train.py                 # Stage 3: train/val/test split
 │   │   ├── run_train_kfold.py           # Fine-tune MViTv2-S on the crops, k-fold CV
+│   │   ├── run_modal.py                 # The same training on rented GPUs (Modal)
 │   │   └── train_yolo.py                # Fine-tune YOLO on ball / player
 │   └── diagnostics/                     # Inspect model inputs, probe embeddings for signal
 ├── src/penalty_visual/
