@@ -1,6 +1,7 @@
 // State variables
 let videos = [];
 let currentIndex = 0;
+let shuffled = false;
 let annotations = [];
 let annotationMap = {};
 let currentData = {};
@@ -15,8 +16,14 @@ let frameTrackingToken = 0;
 const BASE_REQUIRED_FIELDS = ['camera_angle', 'player_visibility', 'foot', 'run_speed', 'fake',
     'in_out', 'side', 'height'];  // contact_time is optional: it can be marked in a later pass
 
-function requiredFields() {
-    return currentData.in_out === 'in' ? [...BASE_REQUIRED_FIELDS, 'saved'] : BASE_REQUIRED_FIELDS;
+function requiredFields(data = currentData) {
+    return data.in_out === 'in' ? [...BASE_REQUIRED_FIELDS, 'saved'] : BASE_REQUIRED_FIELDS;
+}
+
+// A row loaded from the CSV can be partially filled: it counts as annotated only when complete.
+function isAnnotated(videoName) {
+    const annotation = annotationMap[videoName];
+    return Boolean(annotation) && requiredFields(annotation).every(f => annotation[f]);
 }
 
 // Initialize event listeners when DOM is loaded
@@ -141,18 +148,52 @@ async function handleCSVLoad(e) {
         }
     }
 
-    alert(`Loaded CSV with ${annotations.length} existing annotations`);
     updateVideoList();
+    // Fill the form of the video already on screen, without waiting for a click on it.
+    if (videos.length > 0) {
+        loadAnnotationForCurrentVideo();
+    }
+    alert(`Loaded CSV with ${annotations.length} existing annotations`);
 }
 
 function handleVideoLoad(e) {
     const files = Array.from(e.target.files);
     videos = files.filter(f => f.type.startsWith('video/'));
+    sortVideos();
     currentIndex = 0;
     updateVideoList();
     if (videos.length > 0) {
         loadVideo(0);
     }
+}
+
+// The browser lists the files of a folder in no particular order.
+function sortVideos() {
+    videos.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    setShuffled(false);
+}
+
+function shuffleVideos() {
+    for (let i = videos.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [videos[i], videos[j]] = [videos[j], videos[i]];
+    }
+    setShuffled(true);
+}
+
+function setShuffled(value) {
+    shuffled = value;
+    document.getElementById('shuffleButton').textContent = value ? '🔢 Sort by name' : '🔀 Shuffle';
+}
+
+// Change the order of the list and stay on the current video.
+function toggleShuffle() {
+    if (!videos.length) return;
+    const current = videos[currentIndex];
+    if (shuffled) sortVideos();
+    else shuffleVideos();
+    currentIndex = videos.indexOf(current);
+    updateVideoList();
 }
 
 function handleButtonClick(group, btn, field) {
@@ -164,7 +205,7 @@ function handleButtonClick(group, btn, field) {
         document.getElementById('savedGroup').style.display =
             btn.dataset.value === 'in' ? 'block' : 'none';
         if (btn.dataset.value === 'out') {
-            currentData.saved = 'n/a';
+            currentData.saved = 'out';
         }
     }
 
@@ -186,7 +227,7 @@ function updateVideoList() {
     // Filter videos
     let filteredVideos = videos;
     if (currentFilter.field === '__unannotated') {
-        filteredVideos = videos.filter(video => !annotationMap[video.name]);
+        filteredVideos = videos.filter(video => !isAnnotated(video.name));
     } else if (currentFilter.field && currentFilter.value) {
         filteredVideos = videos.filter(video => {
             const annotation = annotationMap[video.name];
@@ -199,8 +240,8 @@ function updateVideoList() {
         const item = document.createElement('div');
         item.className = 'video-item';
 
-        const isAnnotated = annotationMap[video.name];
-        if (isAnnotated) {
+        const annotated = isAnnotated(video.name);
+        if (annotated) {
             item.classList.add('annotated');
         }
         if (index === currentIndex) {
@@ -208,7 +249,7 @@ function updateVideoList() {
         }
 
         item.innerHTML = `
-            ${isAnnotated ? '<span class="check">✓</span>' : '<span style="width:12px;display:inline-block;"></span>'}
+            ${annotated ? '<span class="check">✓</span>' : '<span style="width:12px;display:inline-block;"></span>'}
             <span class="name" title="${video.name}">${video.name}</span>
         `;
 
@@ -223,7 +264,7 @@ function updateVideoList() {
         }
     });
 
-    const annotated = videos.filter(v => annotationMap[v.name]).length;
+    const annotated = videos.filter(v => isAnnotated(v.name)).length;
     const filterInfo = filteredVideos !== videos
         ? ` | Filtered: ${filteredVideos.length}`
         : '';
@@ -429,14 +470,14 @@ function skipVideo() {
 
 function goToNextUnannotated() {
     for (let i = currentIndex + 1; i < videos.length; i++) {
-        if (!annotationMap[videos[i].name]) {
+        if (!isAnnotated(videos[i].name)) {
             loadVideo(i);
             return;
         }
     }
 
     for (let i = 0; i < currentIndex; i++) {
-        if (!annotationMap[videos[i].name]) {
+        if (!isAnnotated(videos[i].name)) {
             loadVideo(i);
             return;
         }

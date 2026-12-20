@@ -12,7 +12,7 @@ Project page: [PenaltyVisual: Penalty Direction Prediction from Kicker Motion](h
 
 ## What it does
 
-Given a video clip of a penalty kick, the system predicts whether the shot will go **left**, **center** or **right** (from the goalkeeper's point of view) — using only the kicker's body movements during the run-up, before the ball is ever touched.
+Given a video clip of a penalty kick, the system predicts whether the shot will go **left**, **center** or **right** (from the kicker's point of view) — using only the kicker's body movements during the run-up, before the ball is ever touched.
 
 ---
 
@@ -226,12 +226,12 @@ The `annotations.csv` file has one row per clip, filled in by hand with an annot
 | Column | Values | Description |
 |---|---|---|
 | `video_file` | `penalty_001.mp4` | Filename relative to `videos_dir` |
-| `side` | `left`, `right`, `center` | **Label.** Where the kicker sends the ball: column of the 3×3 goal grid (L / C / R) clicked in the tool. The goalkeeper's dive plays no role. |
+| `side` | `left`, `right`, `center` | **Label.** Where the kicker sends the ball: column of the 3×3 goal grid (L / C / R) clicked in the tool, from the kicker's point of view. The goalkeeper's dive plays no role. |
 | `height` | `low`, `mid`, `high` | Row of the same goal grid (Low / Mid / High) |
 | `foot` | `left`, `right` | Kicking foot |
 | `in_out` | `in`, `out` | Whether the ball ends up on target |
 | `saved` | `goal`, `saved`, `out` | Outcome of the kick |
-| `camera_angle` | `lateral`, `diagonal`, `frontal`, `behind` | Broadcast camera view of the kick |
+| `camera_angle` | `lateral`, `diagonal`, `side`, `frontal`, `behind` | Camera view of the kick: `lateral` has the goal on the right of the frame, `diagonal` on the left, `side` is filmed almost level with the goal line, `frontal` and `behind` from behind the kicker |
 | `player_visibility` | `full`, `partial`, `obstructed` | How much of the kicker is visible |
 | `run_speed` | `slow`, `medium`, `fast` | Speed of the run-up |
 | `fake` | `no`, `yes` | Whether the kicker feints during the run-up |

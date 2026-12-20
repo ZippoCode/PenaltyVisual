@@ -48,6 +48,8 @@
                         <option value="">Select value...</option>
                     </select>
                 </div>
+                <button class="btn btn-secondary" id="shuffleButton" onclick="toggleShuffle()"
+                    style="width: 100%; margin-bottom: 8px;">🔀 Shuffle</button>
                 <div class="video-list-container" id="videoListContainer"></div>
             </div>
 
@@ -78,6 +80,7 @@
                     <div class="btn-group" data-field="camera_angle">
                         <button class="btn-option" data-value="lateral"><span>↔️</span><span>Lateral</span></button>
                         <button class="btn-option" data-value="diagonal"><span>↗️</span><span>Diagonal</span></button>
+                        <button class="btn-option" data-value="side"><span>⬅️</span><span>Side</span></button>
                         <button class="btn-option" data-value="behind"><span>⬆️</span><span>Behind</span></button>
                         <button class="btn-option" data-value="frontal"><span>👁️</span><span>Frontal</span></button>
                     </div>

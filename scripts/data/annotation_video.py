@@ -67,9 +67,9 @@ class PenaltyAnnotator:
         print(f"\n{'=' * 60}\nVideo: {video_file}\n{'=' * 60}")
 
         # Camera angle
-        print("\nCAMERA ANGLE: [l]ateral [d]iagonal [b]ehind [f]rontal")
-        angle = self._get_input("→ ", ['l', 'd', 'b', 'f'])
-        angle_map = {'l': 'lateral', 'd': 'diagonal', 'b': 'behind', 'f': 'frontal'}
+        print("\nCAMERA ANGLE: [l]ateral [d]iagonal [s]ide [b]ehind [f]rontal")
+        angle = self._get_input("→ ", ['l', 'd', 's', 'b', 'f'])
+        angle_map = {'l': 'lateral', 'd': 'diagonal', 's': 'side', 'b': 'behind', 'f': 'frontal'}
 
         # Player visibility
         print("\nPLAYER VISIBILITY: [f]ull [p]artial [o]bstructed")

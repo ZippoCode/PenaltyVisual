@@ -6,10 +6,10 @@ passaggi intermedi, resta nella cronologia git: `git show 790fcda:DECISIONS.md`.
 
 ## Stato al 2026-12-20
 
-- **Dataset:** 645 clip annotate in `data/penalty_clips/`; 630 hanno i ritagli per l'addestramento. Altre 71 clip nuove sono in `data/new_clips/clips/`, da annotare. I numeri vanno da 1 a 716 senza buchi.
+- **Dataset:** 716 clip annotate in `data/penalty_clips/`, numerate da 1 a 716 senza buchi; 701 hanno i ritagli per l'addestramento. Le 646–716 sono state aggiunte il 2026-12-20: nessun risultato qui sotto le comprende.
 - **Risultato:** nessun modello batte la baseline più semplice, cioè prevedere la direzione dal solo piede del tiratore (sinistra/destra 56,4% su 530 clip).
 - **Pista aperta:** nelle inquadrature diagonali il fine-tuning ha dato un indizio (AUC 0,635 su 243 clip). Il sottogruppo è stato scelto guardando i risultati, quindi va confermato su clip diagonali nuove, usate solo come verifica.
-- **Prossimo passo:** annotare le clip nuove.
+- **Prossimo passo:** verificare la pista aperta sulle 51 clip `diagonal` tra le 646–716, prima di usarle per addestrare; poi ripetere le prove su tutte le 716.
 
 ## Obiettivo e regole di valutazione
 
@@ -30,10 +30,24 @@ passaggi intermedi, resta nella cronologia git: `git show 790fcda:DECISIONS.md`.
 - **Motivazione:** `in_out` si conosce solo dopo il tiro. `fake` e `run_speed` richiedono annotazione manuale. `camera_angle` e `player_visibility` descrivono la ripresa, non il tiratore. Restano nel CSV per l'analisi degli errori.
 
 ### Etichetta `side` (2026-11-28, precisata il 2026-12-17)
-- **Decisione:** `side` (left / center / right) è la colonna della porta in cui va il pallone, come nella griglia dell'annotatore. Nelle inquadrature laterali e diagonali coincide con il punto di vista del portiere.
+- **Decisione:** `side` (left / center / right) è la colonna della porta in cui va il pallone, come nella griglia dell'annotatore. Il punto di vista è quello di chi tira, che coincide con destra e sinistra sullo schermo (corretto il 2026-12-20: prima qui e nel README c'era scritto "del portiere", ma le etichette non sono cambiate).
 - **Verifica:** 4 clip controllate alla cieca, 4 coerenti.
 
+### Nomi delle inquadrature (2026-12-20)
+
+- **Decisione:** `camera_angle` dice dove si trova la telecamera. `lateral`: tribuna, con la porta a destra nell'immagine. `diagonal`: la stessa ripresa in speculare, con la porta a sinistra. `side` (nuovo): quasi all'altezza della linea di porta. `frontal`: alle spalle del tiratore, con la porta di fronte.
+- **Motivazione:** le clip 700–704 hanno una visuale che mancava. Nelle annotazioni esistenti `lateral` e `diagonal` seguono il lato della porta in 519 clip su 544 misurabili.
+- **Alternative:** rinominare in `goal_left` e `goal_right`; scartata per tenere i nomi già usati.
+- **Da sapere:** l'indizio sulle inquadrature diagonali potrebbe dipendere dal lato della porta, non dall'angolo.
+
 ## Dati
+
+### Controllo delle etichette (2026-12-20)
+
+- **Metodo:** tre agenti hanno guardato le 716 clip senza vedere le annotazioni. Accordo: piede 693 su 716, lato 556 su 702, esito 664 su 706 (esclusi i casi illeggibili). I disaccordi più forti sono stati riguardati uno per uno.
+- **Decisione:** corrette 33 clip: piede in 18, lato in 11, esito in 6 (due clip hanno più di una correzione). Elenco e immagini in `diagnostics/label_check/`; versione precedente in `data/replaced_originals/annotations_before_label_check_20261220.csv`.
+- **Limite:** il confine tra centro e lati resta soggettivo. Dei 122 tiri annotati al centro, gli agenti ne vedevano 74 a sinistra o a destra; ne sono stati corretti solo 5, quelli chiari.
+- **Da sapere:** i risultati riportati in questo file usano le etichette precedenti.
 
 ### I video si possono correggere, gli originali si tengono (2026-12-18)
 - **Decisione:** video e annotazioni si possono modificare per pulire il dataset. Prima di ogni modifica la versione precedente va messa da parte: clip scartate in `data/removed_duplicates/`, originali delle clip tagliate in `data/replaced_originals/`.
@@ -54,7 +68,7 @@ passaggi intermedi, resta nella cronologia git: `git show 790fcda:DECISIONS.md`.
 - **Limiti:** in 11 di queste clip il video inizia meno di 32 fotogrammi prima del tiro (prima erano 6): i mancanti ripetono il primo. Nella 582 il tiratore entra nell'inquadratura solo a metà della rincorsa. Risoluzione e audio delle altre clip non sono uniformi, ma non influiscono sui 32 fotogrammi.
 
 ### Clip riordinate e rinumerate (2026-12-20)
-- **Decisione:** le 645 clip del dataset sono 1–645, le 71 nuove 646–716, video per video. La prossima è la 717. Tre clip sono state riportate accanto alla loro partita o serie (oggi 105, 190 e 411).
+- **Decisione:** le 645 clip originali sono 1–645, le 71 aggiunte dopo 646–716, video per video. La prossima è la 717. Tre clip sono state riportate accanto alla loro partita o serie (oggi 105, 190 e 411).
 - **Come ritrovare un numero vecchio:** `data/renumbering_20261220.csv`: `old` è il numero originale, `intermediate` quello usato per poche ore il 2026-12-20, `new` quello attuale.
 - **Restano con i numeri originali:** gli archivi `data/removed_duplicates/` e `data/replaced_originals/`, i risultati precedenti in `diagnostics/` e il diario nella cronologia git. Attenzione: per i 16 numeri che erano buchi (192, 194, 203, 232–241, 243, 377, 441) la clip in `removed_duplicates/` è un altro rigore rispetto a quella in tabella.
 - **Alternative:** lasciare i buchi (scartata: ordine confuso); riempirli con clip nuove (provata e scartata: metteva clip di altri filmati in mezzo alle vecchie); mescolare i numeri (scartata: il modello non vede i nomi dei file).
@@ -80,10 +94,11 @@ passaggi intermedi, resta nella cronologia git: `git show 790fcda:DECISIONS.md`.
 ### Estrazione automatica dei rigori dai video lunghi (2026-12-19)
 - **Decisione:** `scripts/data/extract_penalties.py run` cerca i rigori nei video di `data/videos/` e salva le clip in `data/new_clips/clips/` (1280×720, 25 fps, H.264, senza audio). Non modifica mai `data/penalty_clips/`: le clip ci si spostano a mano dopo l'annotazione.
 - **Come trova i rigori:** nelle riprese con erba e poche persone servono due segnali insieme: qualcuno scatta e il pallone lascia il punto in cui era fermo vicino al tiratore. Scarta come replay le inquadrature diverse da quella principale e, tra due tiri a meno di 14,5 secondi, quello più lento.
-- **Numerazione:** dopo l'ultimo numero usato. `data/new_clips/clips.csv` dice da quale video viene ogni clip.
+- **Numerazione:** dopo l'ultimo numero usato. `data/new_clips/clips.csv` dice da quale video viene ogni clip, finché la cartella esiste.
 - **Alternative:** indicare a mano inizio e fine (più lento); usare solo lo scatto delle persone (scartata: creava clip di gente che cammina e sbagliava il momento del tiro).
 - **Verifica:** su 5 video trova tutti i 44 rigori, senza clip sbagliate. Le regole sono state corrette guardando questi stessi video: su altri il risultato può essere peggiore.
-- **Da sapere sulle clip nuove:** nelle raccolte di partite diverse molti rigori vicini vengono scartati come replay. Le 646–670 vengono da una prima versione, con alcuni tempi corretti a mano. Le 681–689 hanno le bande nere ai lati. Una è stata tolta perché uguale alla 255 (raccolta dei Mondiali 2018).
+- **Provenienza delle 646–716:** un video per gruppo: 646–658, 659–670, 671–680, 681–689, 690–699, 700–704 (una partita ciascuno) e 705–716 (raccolta dei Mondiali 2018). Dopo l'unione al dataset, il 2026-12-20, i video scaricati e `data/new_clips/` sono stati eliminati.
+- **Da sapere sulle clip nuove:** nelle raccolte di partite diverse molti rigori vicini vengono scartati come replay. Le 646–670 vengono da una prima versione, con alcuni tempi corretti a mano. Le 681–689 hanno le bande nere ai lati. Dalla 714 sono stati tolti i primi 32 fotogrammi, di un'altra scena: il controllo automatico non li aveva segnalati. Il momento del tiro è stato controllato a vista su tutte; in 681, 682, 688 e 689 resta incerto. Una è stata tolta perché uguale alla 255 (raccolta dei Mondiali 2018).
 - **Limiti:** salta i rigori durante la partita; nelle compilation non riconosce i replay.
 
 ### Controllo delle clip prima di annotarle (2026-12-20)
