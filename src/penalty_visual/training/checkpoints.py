@@ -6,7 +6,7 @@ import torch
 from penalty_visual.utils import logger
 
 
-def save_checkpoint(model, optimizer, epoch, metrics, checkpoint_dir='checkpoints', filename='best_model.pth'):
+def save_checkpoint(model, optimizer, epoch, metrics, checkpoint_dir, filename='best_model.pth'):
     checkpoint_path = Path(checkpoint_dir)
     checkpoint_path.mkdir(parents=True, exist_ok=True)
 

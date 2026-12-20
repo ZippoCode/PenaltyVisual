@@ -23,6 +23,8 @@ from sklearn.model_selection import StratifiedKFold, cross_val_score
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
+from penalty_visual.config.config import Config, add_config_option
+
 
 def load_features(directory: Path, clips: List[str]) -> np.ndarray:
     rows = []
@@ -42,7 +44,8 @@ def evaluate(features: np.ndarray, labels: np.ndarray, folds: List[StratifiedKFo
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--embeddings', nargs='+', required=True, help='Embedding directories to compare')
-    parser.add_argument('--annotations', default='data/annotations.csv')
+    add_config_option(parser)
+    parser.add_argument('--annotations', help='Default: paths.annotations_file in the config')
     parser.add_argument('--label', default='side')
     parser.add_argument('--folds', type=int, default=10)
     parser.add_argument('--repeats', type=int, default=5, help='Number of times the folds are drawn')
@@ -52,7 +55,7 @@ def main() -> None:
     args = parser.parse_args()
 
     directories = [Path(d) for d in args.embeddings]
-    annotations = pd.read_csv(args.annotations)
+    annotations = pd.read_csv(args.annotations or Config.from_yaml(args.config).paths.annotations_file)
     annotations['clip'] = annotations['video_file'].map(lambda f: Path(f).stem)
     available = set.intersection(*[{p.stem for p in d.glob('*.npz')} for d in directories])
     annotations = annotations[annotations['clip'].isin(available)].sort_values('clip')

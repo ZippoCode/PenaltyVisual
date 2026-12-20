@@ -30,6 +30,7 @@ import cv2
 import numpy as np
 import pandas as pd
 
+from penalty_visual.config.config import Config, add_config_option
 from penalty_visual.detection.kick_detector import KickDetector
 from penalty_visual.detection.object_detector import ObjectDetector
 from penalty_visual.processing.kicker_crop import KickerCropper
@@ -37,7 +38,7 @@ from penalty_visual.processing.video_processor import VideoProcessor
 from penalty_visual.tracking.ball_tracker import BallTracker
 from penalty_visual.tracking.kicker_gap_filler import KickerGapFiller, drop_outliers
 from penalty_visual.tracking.player_tracker import PlayerTracker
-from penalty_visual.utils import Config, logger
+from penalty_visual.utils import logger
 
 
 def first_boxes(detections: list, num_frames: int) -> np.ndarray:
@@ -121,26 +122,27 @@ def preview_sheet(frames: np.ndarray, count: int = 8) -> np.ndarray:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--config', default='configs/config.yaml')
-    parser.add_argument('--annotations', default='data/annotations.csv')
-    parser.add_argument('--output_dir', default='data/kicker_crops')
-    parser.add_argument('--kick_frames', default='data/kick_frames.csv',
-                        help='CSV with the checked kick frames (video_file, kick_frame, status)')
-    parser.add_argument('--person_weights', default='checkpoints/yolo11x-pose.pt',
-                        help='Ultralytics person detector, used where the kicker detector loses the kicker')
+    add_config_option(parser)
+    parser.add_argument('--annotations', help='Default: paths.annotations_file in the config')
+    parser.add_argument('--output_dir', help='Default: paths.kicker_crops_dir in the config')
+    parser.add_argument('--kick_frames', help='CSV with the checked kick frames (video_file, kick_frame, status). '
+                                              'Default: paths.kick_frames_file in the config')
+    parser.add_argument('--person_weights', help='Ultralytics person detector, used where the kicker detector loses '
+                                                 'the kicker. Default: yolo.gap_filler_weights in the config')
     parser.add_argument('--clips', nargs='+', default=None, help='Only these clips, e.g. penalty_001 penalty_031')
     parser.add_argument('--force', action='store_true', help='Rebuild clips that already have an output file')
     parser.add_argument('--redetect', action='store_true', help='With --force, repeat the detections as well')
     args = parser.parse_args()
 
     config = Config.from_yaml(args.config)
-    output_dir = Path(args.output_dir)
+    output_dir = Path(args.output_dir or config.paths.kicker_crops_dir)
+    kick_frames_file = Path(args.kick_frames or config.paths.kick_frames_file)
     output_dir.mkdir(parents=True, exist_ok=True)
     # Always written with the crops, so that they never show an older version.
     preview_dir = output_dir / 'previews'
     preview_dir.mkdir(exist_ok=True)
 
-    annotations = pd.read_csv(args.annotations)
+    annotations = pd.read_csv(args.annotations or config.paths.annotations_file)
     if args.clips:
         names = annotations['video_file'].map(lambda name: Path(name).stem)
         unknown = set(args.clips) - set(names)
@@ -148,10 +150,10 @@ def main() -> None:
             parser.error(f"Clips not in the annotations: {', '.join(sorted(unknown))}")
         annotations = annotations[names.isin(args.clips)]
 
-    kicks = {row.video_file: row for row in pd.read_csv(args.kick_frames).itertuples(index=False)} \
-        if Path(args.kick_frames).exists() else {}
+    kicks = {row.video_file: row for row in pd.read_csv(kick_frames_file).itertuples(index=False)} \
+        if kick_frames_file.exists() else {}
     detector = ObjectDetector(config_path=args.config)
-    filler = KickerGapFiller(args.person_weights)
+    filler = KickerGapFiller(args.person_weights or config.yolo.gap_filler_weights)
     cropper = KickerCropper(output_size=config.embedding.crop_size, scale=config.embedding.crop_scale)
     done, skipped, no_kicker, failed = 0, 0, 0, []
     start = time.time()

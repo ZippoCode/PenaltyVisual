@@ -1,3 +1,4 @@
+import argparse
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, Dict, Any
@@ -13,10 +14,17 @@ from penalty_visual.config.tracking_config import TrackingConfig
 from penalty_visual.config.training_config import TrainingConfig
 from penalty_visual.config.yolo_config import ClassConfig, YOLOConfig
 
+# The only path written in the code: where the config file is, whatever the current folder.
+DEFAULT_CONFIG_FILE = Path(__file__).resolve().parents[3] / 'configs' / 'config.yaml'
+
+
+def add_config_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument('--config', default=str(DEFAULT_CONFIG_FILE), help='Config file (default: configs/config.yaml)')
+
 
 @dataclass
 class Config:
-    paths: PathConfig = field(default_factory=PathConfig)
+    paths: Optional[PathConfig] = None  # only set by from_yaml
     yolo: YOLOConfig = field(default_factory=YOLOConfig)
     tracking: TrackingConfig = field(default_factory=TrackingConfig)
     embedding: EmbeddingConfig = field(default_factory=EmbeddingConfig)
@@ -38,7 +46,7 @@ class Config:
         config_file = Path(config_path)
 
         if not config_file.exists():
-            raise FileNotFoundError(f"Config non trovato: {config_path}")
+            raise FileNotFoundError(f"Config file not found: {config_path}. Copy configs/config.example and edit it")
 
         with open(config_file, 'r', encoding='utf-8') as f:
             data = yaml.safe_load(f)
@@ -46,16 +54,16 @@ class Config:
         config = cls()
 
         if 'paths' in data:
-            path_dict = {}
-            for k, v in data['paths'].items():
-                if v is not None:
-                    path_dict[k] = Path(v)
-            config.paths = PathConfig(**path_dict)
+            config.paths = PathConfig.from_dict(data['paths'], config_file)
 
         if 'yolo' in data:
             yolo_data = data['yolo'].copy()
             if 'classes' in yolo_data:
                 yolo_data['classes'] = ClassConfig(**yolo_data['classes'])
+            if config.paths:
+                for name in ('weights', 'people_weights', 'gap_filler_weights'):
+                    if yolo_data.get(name):
+                        yolo_data[name] = str(config.paths.project_root / Path(yolo_data[name]).expanduser())
             config.yolo = YOLOConfig(**yolo_data)
 
         if 'tracking' in data:

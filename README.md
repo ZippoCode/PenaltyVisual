@@ -130,12 +130,16 @@ Copy and edit the config:
 cp configs/config.example configs/config.yaml
 ```
 
-Key fields to set:
+Every path used by the scripts is in the `paths` section, relative to the project folder, and the
+YOLO weights are in `yolo`. `configs/config.yaml` is yours and is ignored by git. Key fields to set:
 
 ```yaml
 paths:
-  videos_dir: "/path/to/your/penalty/clips"
-  embeddings_dir: "/path/to/save/embeddings"
+  videos_dir: data/penalty_clips
+  annotations_file: data/annotations.csv
+
+yolo:
+  weights: checkpoints/your_ball_and_player_weights.pt
 
 model:
   num_classes: 3   # 3 = left/center/right, 2 = binary (left/right)
@@ -146,10 +150,7 @@ model:
 Run the pre-processing and HAR embedding extraction pipeline on your video dataset:
 
 ```bash
-python scripts/embeddings/run_embedding.py \
-  --config configs/config.yaml \
-  --annotations data/annotations.csv \
-  --output_dir data/embeddings
+python scripts/embeddings/run_embedding.py
 ```
 
 ### 4. Train
@@ -157,7 +158,7 @@ python scripts/embeddings/run_embedding.py \
 Train with a stratified train/val/test split (70 / 15 / 15):
 
 ```bash
-python scripts/train/run_train.py --config configs/config.yaml
+python scripts/train/run_train.py
 ```
 
 To fine-tune the last blocks of MViTv2-S on the kicker crops, with 5-fold cross-validation:
@@ -272,7 +273,7 @@ private [Backblaze B2](https://www.backblaze.com/cloud-storage) bucket with
 
 1. In Backblaze B2, create a private bucket and an application key restricted to it
    (read and write).
-2. Copy `.env.example` to `.env`, set `SYNC_REMOTE=b2:<bucket>` and fill in
+2. Copy `.env.example` to `.env`, set `SYNC_REMOTE=b2:<bucket>`, keep `SYNC_FOLDERS` and fill in
    `RCLONE_CONFIG_B2_ACCOUNT` (key ID) and `RCLONE_CONFIG_B2_KEY` (application key).
    Make it private with `chmod 600 .env`.
 3. Check the connection: run `scripts/data/sync_data.sh pull` and answer `n` when it

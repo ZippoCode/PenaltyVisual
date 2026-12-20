@@ -84,9 +84,13 @@ passaggi intermedi, resta nella cronologia git: `git show 790fcda:DECISIONS.md`.
 
 ## Codice e repository
 
-### Una sola configurazione (2026-11-28)
-- **Decisione:** `configs/config.yaml`, ignorato da git e derivato da `configs/config.example`.
-- **Motivazione:** due file divergenti erano la causa di un training non funzionante.
+### Tutti i percorsi nella configurazione (2026-11-28, estesa il 2026-12-19)
+- **Decisione:** i percorsi di file e cartelle stanno solo in `configs/config.yaml` (sezione `paths`, più i pesi in `yolo`), mai nel codice. Le opzioni da riga di comando servono solo a cambiarli per un singolo lancio. Le cartelle da copiare su Backblaze stanno in `.env` (`SYNC_FOLDERS`).
+- **Pubblico e personale:** su GitHub vanno `configs/config.example` e `.env.example`; i file reali sono ignorati da git. Una voce nuova si aggiunge in entrambi.
+- **Percorsi relativi** alla radice del progetto: lo stesso file funziona su ogni computer. Se una voce manca o è sbagliata, lo script si ferma e dice quale.
+- **Alternative:** un file per ogni percorso (scartata: troppi posti dove guardare); JSON (scartata: non ammette commenti).
+- **Motivazione:** i percorsi erano ripetuti in una dozzina di script, e spostare una cartella voleva dire cercarli nel codice. Due configurazioni divergenti avevano già causato un training non funzionante.
+- **Conseguenza:** i `config.yaml` e `.env` sugli altri computer vanno aggiornati partendo dagli esempi.
 
 ### Script divisi per scopo (2026-12-16)
 - **Decisione:** `scripts/` contiene punti di ingresso corti, in sottocartelle per scopo; la logica riutilizzabile sta in `src/penalty_visual/`. Gli output delle analisi vanno in `diagnostics/`, ignorata da git perché contiene fotogrammi TV.

@@ -25,10 +25,11 @@ import cv2
 import numpy as np
 import pandas as pd
 
+from penalty_visual.config.config import Config, add_config_option
 from penalty_visual.processing.kicker_pose import LANDMARK_NAMES, KickerPoseExtractor, draw_pose_sheet, usable_frames
 from penalty_visual.processing.video_processor import VideoProcessor
 from penalty_visual.tracking.kicker_gap_filler import KickerGapFiller, drop_outliers
-from penalty_visual.utils import Config, logger
+from penalty_visual.utils import logger
 
 
 def extract_from_crops(extractor: KickerPoseExtractor, filler: KickerGapFiller, video_path: Path,
@@ -49,9 +50,9 @@ def extract_from_crops(extractor: KickerPoseExtractor, filler: KickerGapFiller, 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--config', default='configs/config.yaml')
-    parser.add_argument('--annotations', default='data/annotations.csv')
-    parser.add_argument('--output_dir', default='data/keypoints')
+    add_config_option(parser)
+    parser.add_argument('--annotations', help='Default: paths.annotations_file in the config')
+    parser.add_argument('--output_dir', help='Default: paths.keypoints_dir in the config')
     parser.add_argument('--preview_dir', default=None, help='Optional folder for skeleton preview sheets (one JPEG per clip)')
     parser.add_argument('--force', action='store_true', help='Recompute clips that already have an output file')
     parser.add_argument('--min_confidence', type=float, default=0.5,
@@ -60,20 +61,20 @@ def main() -> None:
                         help='Recompute existing clips with fewer usable frames than this; keep the result only if better')
     parser.add_argument('--crops_dir', type=Path, default=None,
                         help='Use the frames and kicker boxes saved here by save_kicker_crops.py')
-    parser.add_argument('--person_weights', default='checkpoints/yolo11x-pose.pt',
-                        help='With --crops_dir: person detector for the frames where the kicker was lost')
+    parser.add_argument('--person_weights', help='With --crops_dir: person detector for the frames where the kicker '
+                                                 'was lost. Default: yolo.gap_filler_weights in the config')
     args = parser.parse_args()
 
     config = Config.from_yaml(args.config)
-    output_dir = Path(args.output_dir)
+    output_dir = Path(args.output_dir or config.paths.keypoints_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     preview_dir = Path(args.preview_dir) if args.preview_dir else None
     if preview_dir:
         preview_dir.mkdir(parents=True, exist_ok=True)
 
-    annotations = pd.read_csv(args.annotations)
+    annotations = pd.read_csv(args.annotations or config.paths.annotations_file)
     extractor = KickerPoseExtractor(args.config, min_confidence=args.min_confidence)
-    filler = KickerGapFiller(args.person_weights) if args.crops_dir else None
+    filler = KickerGapFiller(args.person_weights or config.yolo.gap_filler_weights) if args.crops_dir else None
     done, skipped, failed = 0, 0, []
     start = time.time()
 

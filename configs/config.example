@@ -5,21 +5,37 @@ save_best_only: true
 save_every_n_epochs: 10
 debug: false
 
+# Every file and folder used by the project. Paths are relative to project_root (absolute ones also work).
 paths:
-  project_root: "/path/to/PenaltyVisual"
-  data_dir: "/path/to/PenaltyVisual/data"
-  embeddings_dir: "/path/to/PenaltyVisual/data/embeddings_dir"
-  model_inputs_dir: "/path/to/PenaltyVisual/data/model_inputs"
-  frames_dir: "/path/to/PenaltyVisual/data/penalty_frames"
-  videos_dir: "/path/to/PenaltyVisual/data/penalty_clips"
-  checkpoints_dir: "/path/to/PenaltyVisual/checkpoints"
-  logs_dir: "/path/to/PenaltyVisual/logs"
-  output_dir: "/path/to/PenaltyVisual/output"
-  configs_dir: "/path/to/PenaltyVisual/configs"
+  project_root: ".."                                      # relative to this file
+
+  # Dataset
+  annotations_file: data/annotations.csv
+  kick_frames_file: data/kick_frames.csv                  # checked kick frame of every clip
+  videos_dir: data/penalty_clips
+  kicker_crops_dir: data/kicker_crops
+  embeddings_dir: data/embeddings
+  keypoints_dir: data/keypoints
+  model_inputs_dir: data/model_inputs
+
+  # New material
+  long_videos_dir: data/videos                            # match videos searched for penalties
+  new_clips_dir: data/new_clips                           # clips found there, to annotate
+  raw_videos_dir: data/raw_videos                         # YouTube downloads
+  youtube_urls_file: penalty_urls.txt
+  yolo_dataset_dir: data/yolo_dataset
+
+  # Results
+  checkpoints_dir: checkpoints/classifier
+  finetune_dir: output/finetune
+  mvit_inputs_dir: diagnostics/mvit_inputs
+  keypoints_probe_dir: diagnostics/keypoints_probe
 
 yolo:
-  weights: "/path/to/weights.pt"
-  fallback_weights: "yolo11n.pt"
+  weights: checkpoints/your_ball_and_player_weights.pt
+  people_weights: checkpoints/yolo11s.pt                  # generic, people on the pitch in long videos
+  gap_filler_weights: checkpoints/yolo11x-pose.pt         # generic, finds the kicker where weights loses them
+  fallback_weights: yolo11n.pt                            # model name, downloaded by ultralytics
   imgsz: 640
   confidence: 0.25
   iou_threshold: 0.45

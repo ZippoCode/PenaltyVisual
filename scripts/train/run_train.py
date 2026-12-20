@@ -3,7 +3,7 @@ import warnings
 from pathlib import Path
 
 import torch
-from penalty_visual.config.config import Config
+from penalty_visual.config.config import Config, add_config_option
 from penalty_visual.dataset.dataloaders import create_dataloaders
 from penalty_visual.models.losses import get_loss_function
 from penalty_visual.models.metrics import MetricsCalculator
@@ -19,7 +19,7 @@ warnings.filterwarnings("ignore", category=UserWarning, module="pydantic._intern
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--config', type=Path, help='Path to config YAML file')
+    add_config_option(parser)
     args = parser.parse_args()
 
     config = Config.from_yaml(args.config)

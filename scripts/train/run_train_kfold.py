@@ -35,6 +35,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
 from torchvision.models.video import MViT_V2_S_Weights, mvit_v2_s
 
+from penalty_visual.config.config import Config, add_config_option
 from penalty_visual.utils import logger
 from penalty_visual.utils.seed import set_seed
 
@@ -173,9 +174,10 @@ def baseline_accuracy(foot: np.ndarray, labels: np.ndarray, train: np.ndarray, t
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--crops_dir', type=Path, default=Path('data/kicker_crops'))
-    parser.add_argument('--annotations', default='data/annotations.csv')
-    parser.add_argument('--output_dir', type=Path, default=Path('output/finetune'))
+    add_config_option(parser)
+    parser.add_argument('--crops_dir', type=Path, help='Default: paths.kicker_crops_dir in the config')
+    parser.add_argument('--annotations', type=Path, help='Default: paths.annotations_file in the config')
+    parser.add_argument('--output_dir', type=Path, help='Default: paths.finetune_dir in the config')
     parser.add_argument('--label', default='side', help='Annotation column to predict')
     parser.add_argument('--classes', nargs='+', default=None, help='Use only these classes, e.g. left right')
     parser.add_argument('--drop_last', type=int, default=0,
@@ -193,6 +195,10 @@ def main() -> None:
     parser.add_argument('--label_smoothing', type=float, default=0.1)
     parser.add_argument('--seed', type=int, default=42)
     args = parser.parse_args()
+    paths = Config.from_yaml(args.config).paths
+    args.crops_dir = args.crops_dir or paths.kicker_crops_dir
+    args.annotations = args.annotations or paths.annotations_file
+    args.output_dir = args.output_dir or paths.finetune_dir
 
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     annotations = pd.read_csv(args.annotations)

@@ -8,12 +8,13 @@ from typing import Dict
 import yt_dlp
 from yt_dlp.utils import DownloadError
 
+from penalty_visual.config.config import Config, add_config_option
 from penalty_visual.utils.logger import logger
 
 
 class PenaltyVideoDownloader:
 
-    def __init__(self, output_dir: str = "dataset/raw_videos"):
+    def __init__(self, output_dir: str):
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -206,11 +207,14 @@ def main():
     import argparse
 
     parser = argparse.ArgumentParser(description='Download penalty kick videos from YouTube')
-    parser.add_argument('--output', type=str, default='data/raw_videos',
-                        help='Output directory for downloaded videos')
-    parser.add_argument('--urls', type=str, default='penalty_urls.txt',
-                        help='File containing YouTube URLs (one per line)')
+    add_config_option(parser)
+    parser.add_argument('--output', help='Output directory for downloaded videos. Default: paths.raw_videos_dir in the config')
+    parser.add_argument('--urls', help='File containing YouTube URLs (one per line). '
+                                       'Default: paths.youtube_urls_file in the config')
     args = parser.parse_args()
+    paths = Config.from_yaml(args.config).paths
+    args.output = args.output or paths.raw_videos_dir
+    args.urls = args.urls or paths.youtube_urls_file
 
     downloader = PenaltyVideoDownloader(output_dir=args.output)
 

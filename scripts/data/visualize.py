@@ -1,10 +1,14 @@
+import argparse
 import os
 import random
 import cv2
 import yaml
 
-# Configuration
-dataset_dir = "<Path>"  # Set your dataset path here
+from penalty_visual.config.config import Config, add_config_option
+
+parser = argparse.ArgumentParser(description='Show random images of the YOLO dataset with their boxes')
+add_config_option(parser)
+dataset_dir = str(Config.from_yaml(parser.parse_args().config).paths.yolo_dataset_dir)
 
 yaml_path = os.path.join(dataset_dir, "data.yaml")
 

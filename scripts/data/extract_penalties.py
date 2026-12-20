@@ -1,10 +1,10 @@
 """Extract penalty clips from long match videos, in the same format as the dataset clips.
 
-Put the videos in ``data/videos`` and run:
+Put the videos in the folder ``paths.long_videos_dir`` of the config and run:
 
     python scripts/data/extract_penalties.py run
 
-The clips are written in ``data/new_clips/clips/penalty_XXX.mp4`` (1280x720, 25 fps, H.264,
+The clips are written in ``clips/penalty_XXX.mp4`` inside ``paths.new_clips_dir`` (1280x720, 25 fps, H.264,
 no audio), numbered after the last clip already in use. The dataset itself is never changed.
 Videos already searched and clips already written are skipped, so the same command can be
 repeated whenever new videos are added.
@@ -43,7 +43,8 @@ from ultralytics import YOLO
 
 from penalty_visual.analysis.ball_departure_analyzer import BallDepartureAnalyzer
 from penalty_visual.analysis.camera_motion import estimate_camera_motion
-from penalty_visual.utils import Config, logger
+from penalty_visual.config.config import Config, add_config_option
+from penalty_visual.utils import logger
 
 # Most common format among the dataset clips.
 CLIP_WIDTH, CLIP_HEIGHT, CLIP_FPS = 1280, 720, 25
@@ -350,6 +351,12 @@ def search_video(video: Path, people_model: YOLO, ball_model: YOLO, classes, arg
     return rows
 
 
+def relative_path(path: Path, root: Path) -> str:
+    """Path from the project root, so that the tables work on every computer, or the full path if outside."""
+    path = path.resolve()
+    return str(path.relative_to(root)) if root in path.parents else str(path)
+
+
 def read_table(path: Path, columns: List[str]) -> pd.DataFrame:
     return pd.read_csv(path, keep_default_na=False) if path.exists() else pd.DataFrame(columns=columns)
 
@@ -370,17 +377,18 @@ def find(args: argparse.Namespace) -> None:
         return
     args.weights.parent.mkdir(parents=True, exist_ok=True)
     people_model = YOLO(str(args.weights))
-    config = Config.from_yaml(args.config).yolo
-    if not Path(config.weights).exists():
-        raise SystemExit(f'{config.weights} not found: it is needed to find the ball')
-    ball_model = YOLO(str(config.weights))
+    yolo = args.settings.yolo
+    if not Path(yolo.weights).exists():
+        raise SystemExit(f'{yolo.weights} not found: it is needed to find the ball')
+    ball_model = YOLO(str(yolo.weights))
     table_path = args.output_dir / 'candidates.csv'
     for video in new:
-        rows = search_video(video, people_model, ball_model, config.classes, args)
+        rows = search_video(video, people_model, ball_model, yolo.classes, args)
         table = read_table(table_path, CANDIDATE_COLUMNS)
         first = int(table['candidate'].max()) + 1 if len(table) else 1
         for number, row in enumerate(rows, start=first):
             row['candidate'] = number
+            row['source_video'] = relative_path(video, args.settings.paths.project_root)
         if rows:
             cv2.imwrite(str(previews / f'{video.stem.replace(" ", "_")}.jpg'),
                         np.vstack([make_strip(video, row) for row in rows]), [cv2.IMWRITE_JPEG_QUALITY, 88])
@@ -435,7 +443,7 @@ def cut(args: argparse.Namespace) -> None:
         raise SystemExit(f'Some numbers from {first} on are already used')
     for number, row in enumerate(rows.itertuples(), start=first):
         output = clips / f'penalty_{number:03d}.mp4'
-        cut_clip(Path(row.source_video), row.start, row.end, output)
+        cut_clip(args.settings.paths.project_root / row.source_video, row.start, row.end, output)
         check_clip(output)
         clip = pd.DataFrame([[output.name, row.candidate, row.source_video, row.start, row.end]], columns=CLIP_COLUMNS)
         written = pd.concat([written, clip]) if len(written) else clip
@@ -458,13 +466,14 @@ def default_device() -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument('--output_dir', type=Path, default=Path('data/new_clips'))
+    add_config_option(common)
+    common.add_argument('--output_dir', type=Path, help='default: paths.new_clips_dir in the config')
 
     finding = argparse.ArgumentParser(add_help=False)
-    finding.add_argument('videos', type=Path, nargs='*', default=[Path('data/videos')], help='videos or folders of videos')
-    finding.add_argument('--weights', type=Path, default=Path('checkpoints/yolo11s.pt'),
-                         help='generic YOLO weights for the people, downloaded if missing')
-    finding.add_argument('--config', default='configs/config.yaml', help='gives the YOLO weights for the ball and the kicker')
+    finding.add_argument('videos', type=Path, nargs='*',
+                         help='videos or folders of videos (default: paths.long_videos_dir in the config)')
+    finding.add_argument('--weights', type=Path, help='generic YOLO weights for the people, downloaded if missing '
+                                                      '(default: yolo.people_weights in the config)')
     finding.add_argument('--device', default=default_device())
     finding.add_argument('--before', type=float, default=2.5, help='seconds kept before the kick')
     finding.add_argument('--after', type=float, default=2.0, help='seconds kept after the kick')
@@ -477,7 +486,8 @@ def main() -> None:
                          help='minimum speed of a sprint, in body heights per second')
 
     cutting = argparse.ArgumentParser(add_help=False)
-    cutting.add_argument('--clips_dir', type=Path, default=Path('data/penalty_clips'), help='read only, for the numbering')
+    cutting.add_argument('--clips_dir', type=Path,
+                         help='read only, for the numbering (default: paths.videos_dir in the config)')
     cutting.add_argument('--first_id', type=int, help='number of the first clip (default: after the last one)')
 
     commands = parser.add_subparsers(dest='command', required=True)
@@ -488,6 +498,14 @@ def main() -> None:
     for tool in ('ffmpeg', 'ffprobe'):
         if shutil.which(tool) is None:
             raise SystemExit(f'{tool} is not installed')
+    args.settings = Config.from_yaml(args.config)
+    paths = args.settings.paths
+    args.output_dir = args.output_dir or paths.new_clips_dir
+    if args.action in (run, find):
+        args.videos = args.videos or [paths.long_videos_dir]
+        args.weights = args.weights or Path(args.settings.yolo.people_weights)
+    if args.action in (run, cut):
+        args.clips_dir = args.clips_dir or paths.videos_dir
     args.action(args)
 
 

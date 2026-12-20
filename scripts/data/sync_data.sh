@@ -1,6 +1,6 @@
 #!/bin/bash
-# Keep the git-ignored folders (data, diagnostics, checkpoints) aligned with a
-# cloud bucket through rclone. The bucket holds the reference copy.
+# Keep the git-ignored folders listed in SYNC_FOLDERS aligned with a cloud bucket
+# through rclone. The bucket holds the reference copy.
 #
 # Usage:
 #   scripts/data/sync_data.sh push    make the bucket identical to this computer
@@ -14,6 +14,7 @@
 # Configuration is read from the environment or from .env in the repo root
 # (see .env.example):
 #   SYNC_REMOTE        rclone remote and base path, e.g. b2:my-bucket
+#   SYNC_FOLDERS       folders to copy, from the repo root, separated by spaces
 #   RCLONE_CONFIG_*    rclone remote definition, e.g. RCLONE_CONFIG_B2_KEY
 #   RCLONE             rclone binary (default: rclone on PATH, then ~/bin/rclone)
 
@@ -21,7 +22,6 @@ set -euo pipefail
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 REPO_ROOT="$(cd "$(dirname "$SCRIPT")/../.." && pwd)"
-FOLDERS="data diagnostics checkpoints"
 
 usage() {
     sed -n '2,18p' "$SCRIPT" | sed 's/^# \{0,1\}//'
@@ -37,7 +37,7 @@ if [ -f "$REPO_ROOT/.env" ]; then
         esac
         name="${line%%=*}"
         case "$name" in
-            SYNC_REMOTE|RCLONE|RCLONE_CONFIG_*) ;;
+            SYNC_REMOTE|SYNC_FOLDERS|RCLONE|RCLONE_CONFIG_*) ;;
             *) continue ;;
         esac
         value="${line#*=}"
@@ -57,6 +57,12 @@ if [ -z "${SYNC_REMOTE:-}" ]; then
     exit 1
 fi
 REMOTE="$SYNC_REMOTE"
+
+if [ -z "${SYNC_FOLDERS:-}" ]; then
+    echo "Error: SYNC_FOLDERS is not set. Add it to .env (see .env.example)."
+    exit 1
+fi
+FOLDERS="$SYNC_FOLDERS"
 
 if [ -n "${RCLONE:-}" ]; then
     RCLONE_BIN="$RCLONE"

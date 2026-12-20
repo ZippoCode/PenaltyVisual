@@ -3,9 +3,9 @@ import numpy as np
 import pandas as pd
 from pathlib import Path
 
+from penalty_visual.config.config import Config, add_config_option
 from penalty_visual.embeddings.get_har_embedding_extractor import get_har_embeddings_extractor
 from penalty_visual.processing.penalty_kick_pipeline import PenaltyKickPipeline
-from penalty_visual.utils import Config
 from penalty_visual.utils.ioutils import get_device
 from penalty_visual.utils import logger
 
@@ -25,7 +25,7 @@ def get_unprocessed_videos(annotations_path: str, output_dir: Path) -> str:
     if len(df) == 0:
         logger.info("All videos already processed!")
         exit(0)
-    temp_csv = Path(args.annotations).parent / f"temp_{Path(args.annotations).name}"
+    temp_csv = Path(annotations_path).parent / f"temp_{Path(annotations_path).name}"
     df.to_csv(temp_csv, index=False)
     annotations_path = str(temp_csv)
     return annotations_path
@@ -46,17 +46,18 @@ def embed_saved_crops(crops_dir: Path, output_dir: Path, extractor, kick_frames:
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--config', type=str, required=True)
-    parser.add_argument('--annotations', type=str, default='data/annotations.csv')
+    add_config_option(parser)
+    parser.add_argument('--annotations', help='Default: paths.annotations_file in the config')
     parser.add_argument('--crops_dir', type=str, default=None,
                         help='Embed the crops saved here by save_kicker_crops.py instead of processing the videos')
-    parser.add_argument('--output_dir', type=str, required=False, default='embeddings')
+    parser.add_argument('--output_dir', help='Default: paths.embeddings_dir in the config')
     parser.add_argument('--force', action='store_true', default=False, help='Force reprocessing of existing embeddings')
 
     args = parser.parse_args()
 
     config = Config.from_yaml(args.config)
-    output_dir = Path(args.output_dir)
+    output_dir = Path(args.output_dir or config.paths.embeddings_dir)
+    all_annotations = str(args.annotations or config.paths.annotations_file)
     device = get_device()
 
     if args.crops_dir:
@@ -65,9 +66,9 @@ if __name__ == '__main__':
         exit(0)
 
     if not args.force:
-        annotations_path = get_unprocessed_videos(args.annotations, output_dir)
+        annotations_path = get_unprocessed_videos(all_annotations, output_dir)
     else:
-        annotations_path = args.annotations
+        annotations_path = all_annotations
 
     har_extractor = get_har_embeddings_extractor(config)
     with PenaltyKickPipeline(args.config, har_extractor, output_dir) as extractor:

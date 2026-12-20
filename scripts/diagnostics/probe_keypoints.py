@@ -39,9 +39,9 @@ from sklearn.model_selection import StratifiedKFold, cross_val_score, permutatio
 from sklearn.pipeline import make_pipeline  # noqa: E402
 from sklearn.preprocessing import OneHotEncoder, StandardScaler  # noqa: E402
 
+from penalty_visual.config.config import Config, add_config_option  # noqa: E402
 from penalty_visual.processing.kicker_pose import LANDMARK_NAMES, usable_frames  # noqa: E402
 from penalty_visual.processing.video_processor import VideoProcessor  # noqa: E402
-from penalty_visual.utils import Config  # noqa: E402
 
 HIPS = [LANDMARK_NAMES.index('left_hip'), LANDMARK_NAMES.index('right_hip')]
 ANKLES = [LANDMARK_NAMES.index('left_ankle'), LANDMARK_NAMES.index('right_ankle')]
@@ -277,25 +277,28 @@ def draw_rejected(rejected: list, videos_dir: Path, keypoints_dir: Path, tile: i
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--config', default='configs/config.yaml')
-    parser.add_argument('--keypoints_dir', default='data/keypoints')
-    parser.add_argument('--output_dir', default='diagnostics/keypoints_probe')
+    add_config_option(parser)
+    parser.add_argument('--keypoints_dir', help='Default: paths.keypoints_dir in the config')
+    parser.add_argument('--output_dir', help='Default: paths.keypoints_probe_dir in the config')
     parser.add_argument('--min_frames', type=int, default=24, help='Valid frames a clip needs to be kept')
     parser.add_argument('--show_rejected', type=int, default=0, help='Draw this many rejected frames')
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--probe', action='store_true', help='Also run the direction probe on the features')
-    parser.add_argument('--annotations', default='data/annotations.csv')
-    parser.add_argument('--embeddings_dir', default='data/embeddings_crop', help='MViTv2 embeddings for the comparison')
+    parser.add_argument('--annotations', help='Default: paths.annotations_file in the config')
+    parser.add_argument('--embeddings_dir', help='MViTv2 embeddings for the comparison. '
+                                                 'Default: paths.embeddings_dir in the config')
     parser.add_argument('--folds', type=int, default=10)
     parser.add_argument('--permutations', type=int, default=200)
     parser.add_argument('--no_mirror', action='store_true',
                         help='Keep screen coordinates instead of aligning every run-up towards +x')
     args = parser.parse_args()
 
-    keypoints_dir, output_dir = Path(args.keypoints_dir), Path(args.output_dir)
+    config = Config.from_yaml(args.config)
+    keypoints_dir = Path(args.keypoints_dir or config.paths.keypoints_dir)
+    output_dir = Path(args.output_dir or config.paths.keypoints_probe_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    runup_frames = Config.from_yaml(args.config).embedding.runup_frames
+    runup_frames = config.embedding.runup_frames
     per_clip, rejected, feature_rows = {}, [], []
     for path in sorted(keypoints_dir.glob('*.npz')):
         data = np.load(path, allow_pickle=True)
@@ -341,13 +344,14 @@ def main() -> None:
     plt.savefig(output_dir / 'cleaning.png', dpi=120)
 
     if args.probe:
-        results = run_probe(pd.DataFrame(feature_rows), pd.read_csv(args.annotations), Path(args.embeddings_dir),
+        results = run_probe(pd.DataFrame(feature_rows), 
+                            pd.read_csv(args.annotations or config.paths.annotations_file),
+                            Path(args.embeddings_dir or config.paths.embeddings_dir),
                             args.min_frames, args.folds, args.permutations, args.seed)
         (output_dir / 'probe_results.json').write_text(json.dumps(results, indent=1))
         plot_probe(results, output_dir / 'probe_results.png')
 
     if args.show_rejected and rejected:
-        config = Config.from_yaml(args.config)
         rng = np.random.default_rng(args.seed)
         picks = [rejected[i] for i in sorted(rng.choice(len(rejected), min(args.show_rejected, len(rejected)),
                                                          replace=False))]

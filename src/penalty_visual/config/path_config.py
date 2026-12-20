@@ -1,36 +1,40 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict
+
 
 @dataclass
 class PathConfig:
-    project_root: Path = field(default_factory=lambda: Path("/path/to/PenaltyVisual"))
-    data_dir: Optional[Path] = None
-    embeddings_dir: Optional[Path] = None
-    model_inputs_dir: Optional[Path] = None
-    frames_dir: Optional[Path] = None
-    videos_dir: Optional[Path] = None
-    checkpoints_dir: Optional[Path] = None
-    logs_dir: Optional[Path] = None
-    output_dir: Optional[Path] = None
-    configs_dir: Optional[Path] = None
+    """Files and folders of the project, all read from the ``paths`` section of the config file.
 
-    def __post_init__(self):
-        if self.data_dir is None:
-            self.data_dir = self.project_root / "data"
-        if self.embeddings_dir is None:
-            self.embeddings_dir = self.data_dir / "embeddings_mean"
-        if self.model_inputs_dir is None:
-            self.model_inputs_dir = self.data_dir / "model_inputs"
-        if self.frames_dir is None:
-            self.frames_dir = self.data_dir / "penalty_frames"
-        if self.videos_dir is None:
-            self.videos_dir = self.data_dir / "penalty_clips"
-        if self.checkpoints_dir is None:
-            self.checkpoints_dir = self.project_root / "checkpoints"
-        if self.logs_dir is None:
-            self.logs_dir = self.project_root / "logs"
-        if self.output_dir is None:
-            self.output_dir = self.project_root / "output"
-        if self.configs_dir is None:
-            self.configs_dir = self.project_root / "configs"
+    There are no default values on purpose: the config file is the only place where a path is written.
+    """
+    project_root: Path
+    annotations_file: Path
+    kick_frames_file: Path
+    videos_dir: Path
+    kicker_crops_dir: Path
+    embeddings_dir: Path
+    keypoints_dir: Path
+    model_inputs_dir: Path
+    long_videos_dir: Path
+    new_clips_dir: Path
+    raw_videos_dir: Path
+    youtube_urls_file: Path
+    yolo_dataset_dir: Path
+    checkpoints_dir: Path
+    finetune_dir: Path
+    mvit_inputs_dir: Path
+    keypoints_probe_dir: Path
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any], config_file: Path) -> 'PathConfig':
+        """``project_root`` is relative to the config file, every other path to ``project_root``."""
+        names = [field.name for field in fields(cls)]
+        missing = [name for name in names if not data.get(name)]
+        unknown = [name for name in data if name not in names]
+        if missing or unknown:
+            problems = [f"missing: {', '.join(missing)}"] * bool(missing) + [f"unknown: {', '.join(unknown)}"] * bool(unknown)
+            raise ValueError(f"Wrong 'paths' in {config_file} ({'; '.join(problems)}). See configs/config.example")
+        root = (config_file.resolve().parent / Path(data['project_root']).expanduser()).resolve()
+        return cls(root, *[root / Path(data[name]).expanduser() for name in names[1:]])

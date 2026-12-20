@@ -23,6 +23,7 @@ from typing import Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
+from penalty_visual.config.config import Config, add_config_option
 from penalty_visual.detection.kick_detector import KickDetector
 from penalty_visual.detection.object_detector import ObjectDetector
 from penalty_visual.embeddings.mean_har_embedding import MeanHAREmbeddingExtractor
@@ -31,7 +32,6 @@ from penalty_visual.processing.phase_frame_sampler import PhaseFrameSampler
 from penalty_visual.processing.video_processor import VideoProcessor
 from penalty_visual.tracking.ball_tracker import BallTracker
 from penalty_visual.tracking.player_tracker import PlayerTracker
-from penalty_visual.utils import Config
 
 Box = Tuple[float, float, float, float]
 INPUT_SIZE = 224
@@ -183,23 +183,24 @@ def process_clip(video_path: Path, config: Config, detector: ObjectDetector,
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--config', default='configs/config.yaml')
+    add_config_option(parser)
     parser.add_argument('--videos', nargs='+', required=True, help='Clip file names inside paths.videos_dir')
-    parser.add_argument('--output_dir', default='diagnostics/mvit_inputs')
+    parser.add_argument('--output_dir', help='Default: paths.mvit_inputs_dir in the config')
     args = parser.parse_args()
 
     config = Config.from_yaml(args.config)
+    output_dir = Path(args.output_dir or config.paths.mvit_inputs_dir)
     detector = ObjectDetector(config_path=args.config)
     extractor = MeanHAREmbeddingExtractor(device='cpu')  # only the transform is used, no forward pass
 
     summaries = []
     for name in args.videos:
         video_path = Path(config.paths.videos_dir) / name
-        summary = process_clip(video_path, config, detector, extractor, Path(args.output_dir) / video_path.stem)
+        summary = process_clip(video_path, config, detector, extractor, output_dir / video_path.stem)
         print(json.dumps(summary, indent=2))
         summaries.append(summary)
 
-    with open(Path(args.output_dir) / 'summary.json', 'w') as f:
+    with open(output_dir / 'summary.json', 'w') as f:
         json.dump(summaries, f, indent=2)
 
 
