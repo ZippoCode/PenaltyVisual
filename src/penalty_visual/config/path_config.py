@@ -26,6 +26,7 @@ class PathConfig:
     finetune_dir: Path
     mvit_inputs_dir: Path
     keypoints_probe_dir: Path
+    clip_check_dir: Path
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any], config_file: Path) -> 'PathConfig':
