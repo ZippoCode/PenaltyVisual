@@ -29,6 +29,7 @@ class PathConfig:
     prediction_videos_dir: Path
     mvit_inputs_dir: Path
     keypoints_probe_dir: Path
+    wholebody_probe_dir: Path
     clip_check_dir: Path
     error_analysis_dir: Path
 

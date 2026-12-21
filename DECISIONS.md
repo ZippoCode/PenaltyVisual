@@ -196,6 +196,22 @@ Fine-tuning di MViTv2-S, sinistra/destra, 5 fold con le partite separate, modell
 - **Laterali specchiate (2026-12-21):** `run_train_kfold.py --mirror lateral` ribalta i ritagli delle laterali e scambia sinistra e destra, così tutte le clip sono viste dallo stesso lato; stessi fold e impostazioni del 2026-12-20, clip 717–762 escluse (`--exclude_groups`). Laterali 51,5% (AUC 0,463, 0,402–0,521) contro 51,9% prima; diagonali 59,3% (AUC 0,602, 0,545–0,661) contro 63,2%; totale 56,0%, uguale al piede. Lo specchio non porta il segnale dalle diagonali alle laterali e lo indebolisce dove c'era. Il calo nelle diagonali può essere in parte la variabilità tra due training: è un solo run. Ipotesi "è solo il verso dell'immagine" scartata.
 - **Non spiegato:** perché il modello funzioni solo in un'inquadratura. Il centro non è misurato: il modello distingue solo sinistra e destra.
 
+### Posa whole-body del tiratore (2026-12-21)
+Posa RTMW (133 punti, talloni e punte) negli ultimi fino a 75 fotogrammi prima del calcio (`scripts/pose/extract_wholebody.py`, calcolata su GPU), grandezze nel sistema del tiratore e regressione logistica (`scripts/diagnostics/probe_wholebody.py`), sulle stesse 586 clip e gli stessi fold della cross-validation video. Intervalli al 95% ricampionando le partite.
+
+| Modello | Accuratezza | Meno il piede | AUC |
+|---|---|---|---|
+| Solo piede | 56,0% | — | 0,534 |
+| Solo posa | 57,0% (52,2–61,9) | +1,0 (−3,8 / +5,8) | 0,578 (0,526–0,640) |
+| Piede + posa | 56,5% (52,0–61,5) | +0,5 (−4,0 / +5,6) | 0,580 (0,532–0,640) |
+| Media video + posa (esplorativa) | 59,0% (55,7–63,2) | +3,1 (−1,1 / +8,8) | 0,616 (0,564–0,681) |
+
+- **Conclusione:** la soglia del 65% non è raggiunta e la posa non batte il piede con sicurezza. Il segnale c'è ma è debole (AUC 0,578).
+- **Prova di fattibilità:** a un'altezza mediana di 102 pixel anche, ginocchia, caviglie e spalle sono affidabili; la direzione del piede (tallone → punta, 3–6 pixel) no. Il 91% dei ritagli era già ingrandito: uno zoom non porta informazione nuova.
+- **Diverso dal video:** con le grandezze nel sistema del tiratore la posa funziona in modo simile nelle due inquadrature (AUC 0,592 diagonali, 0,562 laterali), mentre il video funziona solo nelle diagonali.
+- **Grandezze più informative (da sole, esplorativo, 30 provate):** posizione del piede d'appoggio lungo la rincorsa (AUC 0,576) e inclinazione del busto avanti/indietro (0,426): contano più le grandezze lungo la rincorsa che quelle laterali.
+- **Video e posa insieme:** le probabilità sono poco correlate (0,15). La media arriva al 59,0%; nelle diagonali 61,4% contro 52,3% del piede (+9,1, da +3,7 a +16,0). È stata scelta dopo aver visto i risultati: va confermata su clip nuove.
+
 ## Strade chiuse
 
 Le percentuali vanno confrontate solo dentro la stessa riga: cambiano le clip e il modo di dividerle.

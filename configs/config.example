@@ -33,6 +33,7 @@ paths:
   prediction_videos_dir: output/prediction_videos        # render_predictions.py, private: TV footage
   mvit_inputs_dir: diagnostics/mvit_inputs
   keypoints_probe_dir: diagnostics/keypoints_probe
+  wholebody_probe_dir: diagnostics/wholebody_probe     # probe_wholebody.py
   clip_check_dir: diagnostics/clip_check                 # report of check_clips.py
   error_analysis_dir: diagnostics/error_analysis         # error_analysis.py
 

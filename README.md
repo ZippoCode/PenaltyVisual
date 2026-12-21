@@ -193,6 +193,13 @@ python scripts/pose/extract_wholebody.py                  # CPU
 python scripts/pose/extract_wholebody.py --device cuda    # GPU, with onnxruntime-gpu instead of onnxruntime
 ```
 
+Then, to measure the kicker's body in their own frame (run-up direction, their left) and score a logistic regression next to the kicking foot, on the same clips and folds as a fine-tuning run:
+
+```bash
+python scripts/diagnostics/probe_wholebody.py --name pose_v1 --folds_from output/finetune/my_run/predictions.csv
+python scripts/diagnostics/error_analysis.py --run pose_v1 --predictions diagnostics/wholebody_probe/pose_v1/foot_pose/predictions.csv
+```
+
 The same training also runs on rented GPUs, one per fold at the same time, through [Modal](https://modal.com). It needs a Modal account and its client (`pip install -r requirements-dev.txt`); GPU, time limit and volume name are in the `modal` section of the config.
 
 ```bash

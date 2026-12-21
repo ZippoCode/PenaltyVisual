@@ -15,6 +15,7 @@ Intervals are 95% bootstrap intervals that resample whole groups of ``paths.clip
 clips of the same match are not independent.
 
     python scripts/diagnostics/error_analysis.py --run my_run
+    python scripts/diagnostics/error_analysis.py --run pose_v1 --predictions path/to/predictions.csv
 """
 import argparse
 from pathlib import Path
@@ -146,6 +147,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_config_option(parser)
     parser.add_argument('--run', required=True, help='Name of the training run inside paths.finetune_dir')
+    parser.add_argument('--predictions', type=Path,
+                        help='Read this predictions.csv instead of the one of --run (e.g. from probe_wholebody.py)')
     parser.add_argument('--repeats', type=int, default=2000, help='Bootstrap samples')
     parser.add_argument('--min_clips', type=int, default=20, help='Smallest subgroup drawn in the figure')
     parser.add_argument('--seed', type=int, default=0)
@@ -153,7 +156,7 @@ def main() -> None:
     paths = Config.from_yaml(args.config).paths
     rng = np.random.default_rng(args.seed)
 
-    table = load(paths.finetune_dir / args.run / 'predictions.csv', paths.annotations_file, paths.clip_groups_file,
+    table = load(args.predictions or paths.finetune_dir / args.run / 'predictions.csv', paths.annotations_file, paths.clip_groups_file,
                  paths.kicker_crops_dir)
     positive = sorted(table['label'].unique())[-1]
     output_dir = paths.error_analysis_dir / args.run
