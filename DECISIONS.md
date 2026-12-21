@@ -4,11 +4,11 @@ Qui c'è solo quello che vale oggi, diviso per argomento. La data è quella dell
 Gli esperimenti conclusi sono riassunti in "Strade chiuse". Il diario completo, con tutti i
 passaggi intermedi, resta nella cronologia git: `git show 790fcda:DECISIONS.md`.
 
-## Stato al 2026-12-20
+## Stato al 2026-12-21
 
-- **Dataset:** 716 clip annotate in `data/penalty_clips/`, numerate da 1 a 716 senza buchi; 701 hanno i ritagli per l'addestramento, 586 sono tiri a sinistra o a destra.
-- **Risultato:** nessun modello batte con sicurezza la baseline più semplice, cioè prevedere la direzione dal solo piede del tiratore. Il fine-tuning arriva al 57,0% contro 56,0%.
-- **Pista aperta:** nelle inquadrature diagonali il fine-tuning ordina i tiri meglio del caso (AUC 0,672). Vedi "Cross-validation sul dataset pulito".
+- **Dataset:** 762 clip annotate in `data/penalty_clips/`, numerate da 1 a 762 senza buchi; 747 hanno i ritagli per l'addestramento, 624 sono tiri a sinistra o a destra. Le 717–762 sono tenute da parte come test.
+- **Risultato:** sul totale nessun modello batte con sicurezza la baseline più semplice, cioè prevedere la direzione dal solo piede del tiratore. Il fine-tuning arriva al 57,0% contro 56,0%.
+- **Pista aperta:** nelle inquadrature diagonali il fine-tuning batte il piede (63,2% contro 52,3%), nelle laterali è peggio (51,9% contro 60,4%). Le clip nuove sono troppo poche per confermarlo. Vedi "Analisi degli errori".
 
 ## Obiettivo e regole di valutazione
 
@@ -84,6 +84,8 @@ passaggi intermedi, resta nella cronologia git: `git show 790fcda:DECISIONS.md`.
 - **Stima automatica:** `BallDepartureAnalyzer` segue il pallone fermo, compensa il movimento della telecamera e trova quando parte. La distanza minima pallone–tiratore resta solo come ripiego: era in anticipo di oltre 2 frame nel 52% delle 423 clip confrontate.
 - **Alternative:** fidarsi solo della stima automatica (scartata: alcune clip sbagliate di molti frame).
 - **Limiti:** precisione attesa circa 1 frame, senza una seconda verifica. 15 clip sono `uncertain` (errore possibile di 2–4 frame) e 15 `no_kicker`.
+
+- **Clip `no_kicker` riviste (2026-12-21):** abbassare la soglia di YOLO da 0,25 a 0,15 non recupera nessuna clip: in 546, 550, 553, 554 e 570 il tiratore non viene rilevato nemmeno a 0,05. Con la pipeline attuale 7 clip danno un ritaglio, ma in 4 (059, 063, 460, 563) inquadra la persona sbagliata (steward, avversario): ritagli tolti. Recuperata solo la 060. Per 059, 062, 063, 460 e 563 il momento del calcio è stato verificato a vista e resta in tabella, con stato `no_kicker`, per un recupero futuro (tiratore indicato a mano). La 545 è un rigore in cui il tiratore scivola e cade mentre calcia: tiro valido, ma il rilevatore lo segue in pochi fotogrammi e resta `no_kicker`. Restano 14 `no_kicker`. Controllo sui ritagli del dataset: nelle 58 clip in cui il pallone rilevato cade fuori dal ritaglio e in 64 delle 392 senza pallone rilevato, scelte a caso, il ritaglio mostra sempre il tiratore.
 
 ### Ritagli sul tiratore in `data/kicker_crops/` (2026-11-28, rifatti il 2026-12-18)
 - **Decisione:** quadrato che segue il tiratore, ridimensionato a 224×224, dai frame originali. Dimensione e posizione usano solo le detection precedenti al calcio. Dove YOLO perde il tiratore, `KickerGapFiller` lo segue con `checkpoints/yolo11x-pose.pt`.
@@ -177,6 +179,22 @@ Fine-tuning di MViTv2-S, sinistra/destra, 5 fold con le partite separate, modell
 - **Overfitting:** la loss di test sale da 0,697 a 0,733 mentre quella di addestramento scende. Le probabilità sono gonfiate: sopra l'80% il modello ha ragione nel 64% dei casi.
 - **Rincorsa e finte:** `run_speed` e `fake` annotate a mano non aggiungono niente al piede (55,1% contro 56,0%).
 - **Non provato:** coprire lo sfondo attorno al tiratore; misurare lunghezza e angolo della rincorsa, che la finestra di 1,3 secondi può tagliare.
+
+### Analisi degli errori (2026-12-21)
+`scripts/diagnostics/error_analysis.py` sulle predizioni della cross-validation del 2026-12-20 (586 clip) e della prova sulle clip nuove. Risultati in `diagnostics/error_analysis/`. Intervalli al 95%, ricampionando le partite intere; il piede è calcolato sugli stessi fold, con gli stessi numeri del training.
+
+| Inquadratura | Clip | Modello | Solo piede | Differenza | AUC |
+|---|---|---|---|---|---|
+| Diagonale | 285 | 63,2% (55,1–70,2) | 52,3% | +10,9 (+3,2 / +18,2) | 0,672 (0,593–0,747) |
+| Laterale | 270 | 51,9% (46,0–58,3) | 60,4% | −8,5 (−13,8 / −0,5) | 0,523 (0,461–0,610) |
+
+- **Conclusione:** l'unico fattore che conta è l'inquadratura. Nelle diagonali il modello batte il piede, nelle laterali tira a caso e fa peggio del piede; sul totale le due cose si compensano. Piede, visibilità, finta, velocità, altezza ed esito non mostrano differenze: gli intervalli si sovrappongono.
+- **Quando è sicuro (oltre l'80%, 129 clip):** ha ragione nel 74% delle diagonali e nel 53% delle laterali.
+- **Ipotesi scartate:** il piede d'appoggio visibile solo nelle diagonali (allora nelle laterali avrebbero dovuto funzionare i mancini: AUC 0,458 su 50 clip); i tiratori lenti o con la finta (quando è sicuro sbaglia meno su di loro: 67% e 72% di giuste).
+- **I 12 errori più sicuri:** 10 sono laterali, quasi tutti destri che tirano a destra previsti a sinistra. In 3 (190, 300, 302) il tiratore è piccolo e sfocato. 3 vengono dal gruppo g412, che da solo ha 108 clip, il 18% del dataset.
+- **Prova sulle clip nuove 717–762** (addestrato sulle 1–716, 38 tiri a sinistra o a destra, 18 gruppi): modello 57,9%, piede 57,9%, classe più frequente 65,8%, AUC 0,585 (0,237–0,799). Diagonali 63,0% contro 59,3% del piede su 27 clip e 9 partite. Va nella stessa direzione ma non dimostra niente: con così poche partite l'intervallo copre tutto.
+- **Laterali specchiate (2026-12-21):** `run_train_kfold.py --mirror lateral` ribalta i ritagli delle laterali e scambia sinistra e destra, così tutte le clip sono viste dallo stesso lato; stessi fold e impostazioni del 2026-12-20, clip 717–762 escluse (`--exclude_groups`). Laterali 51,5% (AUC 0,463, 0,402–0,521) contro 51,9% prima; diagonali 59,3% (AUC 0,602, 0,545–0,661) contro 63,2%; totale 56,0%, uguale al piede. Lo specchio non porta il segnale dalle diagonali alle laterali e lo indebolisce dove c'era. Il calo nelle diagonali può essere in parte la variabilità tra due training: è un solo run. Ipotesi "è solo il verso dell'immagine" scartata.
+- **Non spiegato:** perché il modello funzioni solo in un'inquadratura. Il centro non è misurato: il modello distingue solo sinistra e destra.
 
 ## Strade chiuse
 

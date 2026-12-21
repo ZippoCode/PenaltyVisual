@@ -17,6 +17,7 @@ paths:
   kicker_crops_dir: data/kicker_crops
   embeddings_dir: data/embeddings
   keypoints_dir: data/keypoints
+  wholebody_keypoints_dir: data/keypoints_wholebody     # extract_wholebody.py
   model_inputs_dir: data/model_inputs
 
   # New material
@@ -33,6 +34,7 @@ paths:
   mvit_inputs_dir: diagnostics/mvit_inputs
   keypoints_probe_dir: diagnostics/keypoints_probe
   clip_check_dir: diagnostics/clip_check                 # report of check_clips.py
+  error_analysis_dir: diagnostics/error_analysis         # error_analysis.py
 
 yolo:
   weights: checkpoints/your_ball_and_player_weights.pt
@@ -111,6 +113,13 @@ loss:
   label_smoothing: 0.1
 
 # GPUs rented on modal.com (scripts/train/run_modal.py)
+# Whole-body pose of the kicker before the kick (scripts/pose/extract_wholebody.py)
+wholebody:
+  model: https://download.openmmlab.com/mmpose/v1/projects/rtmw/onnx_sdk/rtmw-dw-x-l_simcc-cocktail14_270e-384x288_20231122.zip
+  input_size: [288, 384]                                  # width, height of the model input
+  max_frames: 75                                          # frames before the kick (3 s at 25 fps)
+  box_margin: 0.15                                        # the kicker box is enlarged by this on every side
+
 modal:
   project_dir: /project                                   # code, inside the container
   volume_dir: /storage                                    # where the volume with data and results is mounted

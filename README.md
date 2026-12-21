@@ -180,6 +180,19 @@ To see the predictions on the videos, stopped at the contact and then compared w
 python scripts/diagnostics/render_predictions.py --run my_run
 ```
 
+To see where the model is wrong (confusion matrix, accuracy and AUC by camera angle, foot and the other annotations, calibration, most confident errors), always next to the kicking-foot baseline on the same clips:
+
+```bash
+python scripts/diagnostics/error_analysis.py --run my_run
+```
+
+To extract the whole-body pose of the kicker (133 keypoints, heels and toes included) in the frames before the kick, after the crops exist (model and number of frames in the `wholebody` section of the config):
+
+```bash
+python scripts/pose/extract_wholebody.py                  # CPU
+python scripts/pose/extract_wholebody.py --device cuda    # GPU, with onnxruntime-gpu instead of onnxruntime
+```
+
 The same training also runs on rented GPUs, one per fold at the same time, through [Modal](https://modal.com). It needs a Modal account and its client (`pip install -r requirements-dev.txt`); GPU, time limit and volume name are in the `modal` section of the config.
 
 ```bash
@@ -206,7 +219,7 @@ PenaltyVisual/
 │   ├── embeddings/
 │   │   ├── run_embedding.py             # Stage 1+2: pre-process videos, extract embeddings
 │   │   └── save_kicker_crops.py         # Kicker crops up to the contact, for video fine-tuning
-│   ├── pose/                            # Extract the kicker's pose keypoints
+│   ├── pose/                            # Kicker's pose keypoints (MediaPipe, whole-body RTMW)
 │   ├── train/
 │   │   ├── run_train.py                 # Stage 3: train/val/test split
 │   │   ├── run_train_kfold.py           # Fine-tune MViTv2-S on the crops, k-fold CV

@@ -17,6 +17,7 @@ class PathConfig:
     kicker_crops_dir: Path
     embeddings_dir: Path
     keypoints_dir: Path
+    wholebody_keypoints_dir: Path
     model_inputs_dir: Path
     long_videos_dir: Path
     new_clips_dir: Path
@@ -29,6 +30,7 @@ class PathConfig:
     mvit_inputs_dir: Path
     keypoints_probe_dir: Path
     clip_check_dir: Path
+    error_analysis_dir: Path
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any], config_file: Path) -> 'PathConfig':

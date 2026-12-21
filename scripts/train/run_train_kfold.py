@@ -12,10 +12,16 @@ Clips of the same match, or of the same kicker in a compilation, share pitch, ca
 person. ``paths.clip_groups_file`` (video_file, group) says which ones: a group is never
 split between folds, so the model is never scored on footage it was trained on.
 ``--ignore_groups`` mixes them. ``--test_groups`` replaces the folds with a single run
-that trains on all the other groups and is scored on these.
+that trains on all the other groups and is scored on these. ``--exclude_groups`` leaves
+some groups out of the run altogether, e.g. a test set kept for later.
 
 Augmentation is light (small crop, shift, brightness, contrast, frame jitter). Clips
-are never mirrored: that would swap left and right, and the kicking foot.
+are not mirrored at random: that would swap left and right, and the kicking foot.
+``--mirror lateral`` mirrors every clip of the given camera angles instead, so that all
+the shots are seen from the same side of the pitch. For those clips left and right are
+swapped while training and scoring; ``predictions.csv`` gives them back in the original
+direction, so it can be compared with any other run. The baselines use the original
+labels and feet.
 
 Writes to ``--output_dir``: ``predictions.csv`` (the probabilities of every clip when
 it was held out), ``history.csv`` (one row per fold and epoch) and ``results.json``.
@@ -62,6 +68,21 @@ class FramePool(nn.Module):
 
 
 MEAN, STD = 0.45, 0.225  # preprocessing of the Kinetics-400 weights
+
+
+MIRRORED = {'left': 'right', 'right': 'left'}  # a side seen in a mirror; 'center' stays
+
+
+def mirror_clips(clips: torch.Tensor, labels: pd.Series, mirrored: np.ndarray) -> tuple:
+    """Flip the frames of the ``mirrored`` clips left to right and swap their side labels.
+
+    ``clips`` is (N, T, H, W, 3) and is changed in place, one clip at a time to save memory.
+    """
+    for index in np.flatnonzero(mirrored):
+        clips[index] = clips[index].flip(dims=[2])
+    labels = labels.copy()
+    labels[mirrored] = labels[mirrored].map(lambda side: MIRRORED.get(side, side))
+    return clips, labels
 
 
 def load_clips(crops_dir: Path, names: List[str]) -> torch.Tensor:
@@ -220,10 +241,14 @@ def main() -> None:
     parser.add_argument('--classes', nargs='+', default=None, help='Use only these classes, e.g. left right')
     parser.add_argument('--drop_last', type=int, default=0,
                         help='Leave out the last N frames before the contact')
+    parser.add_argument('--mirror', nargs='+', default=None, metavar='CAMERA_ANGLE',
+                        help='Mirror the clips of these camera angles, e.g. lateral (only with --label side)')
     parser.add_argument('--folds', type=int, default=5)
     parser.add_argument('--ignore_groups', action='store_true', help='Let the clips of a group end up in different folds')
     parser.add_argument('--test_groups', nargs='+', default=None,
                         help='Single run: train on the other groups, score on these')
+    parser.add_argument('--exclude_groups', nargs='+', default=None,
+                        help='Leave the clips of these groups out of training and testing')
     parser.add_argument('--only_folds', type=int, nargs='+', default=None, help='Run only these folds (from 0)')
     parser.add_argument('--epochs', type=int, default=15)
     parser.add_argument('--batch_size', type=int, default=16)
@@ -239,6 +264,8 @@ def main() -> None:
     paths = Config.from_yaml(args.config).paths
     if args.test_groups:
         args.folds = 1
+    if args.mirror and args.label != 'side':
+        parser.error('--mirror only works with --label side')
     args.crops_dir = args.crops_dir or paths.kicker_crops_dir
     args.annotations = args.annotations or paths.annotations_file
     args.output_dir = args.output_dir or paths.finetune_dir
@@ -250,9 +277,10 @@ def main() -> None:
     if annotations['group'].isna().any():
         parser.error(f"Clips without a group in {paths.clip_groups_file}: "
                      f"{', '.join(annotations.loc[annotations['group'].isna(), 'video_file'])}")
-    unknown = set(args.test_groups or []) - set(annotations['group'])
+    unknown = (set(args.test_groups or []) | set(args.exclude_groups or [])) - set(annotations['group'])
     if unknown:
         parser.error(f"Unknown groups: {', '.join(sorted(unknown))}")
+    annotations = annotations[~annotations['group'].isin(args.exclude_groups or [])]
     annotations = annotations[[(args.crops_dir / f"{clip}.npz").exists() for clip in annotations['clip']]]
     if args.classes:
         annotations = annotations[annotations[args.label].isin(args.classes)]
@@ -262,6 +290,14 @@ def main() -> None:
     foot = pd.get_dummies(annotations['foot']).to_numpy(dtype=float)
     clips = load_clips(args.crops_dir, annotations['clip'].tolist())
     clips = clips[:, :clips.shape[1] - args.drop_last]
+    # The baselines keep the original labels; the model trains and is scored on the mirrored ones.
+    mirrored = annotations['camera_angle'].isin(args.mirror or []).to_numpy()
+    if mirrored.any():
+        clips, model_side = mirror_clips(clips, annotations[args.label], mirrored)
+        logger.info(f"Mirrored {mirrored.sum()} clips ({', '.join(args.mirror)})")
+    else:
+        model_side = annotations[args.label]
+    model_labels = model_side.map(classes.index).to_numpy()
     logger.info(f"{len(clips)} clips, classes {dict(annotations[args.label].value_counts())}, device {device}")
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -278,7 +314,9 @@ def main() -> None:
             wandb_logger = WandBLogger(f"{run_name}_fold{fold}", group=run_name, config={
                 'fold': fold, 'train_clips': len(train), 'test_clips': len(test), 'device': device.type,
                 **{k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}})
-        probabilities, history = train_fold(clips, labels, train, test, len(classes), args, device, wandb_logger)
+        probabilities, history = train_fold(clips, model_labels, train, test, len(classes), args, device, wandb_logger)
+        swap = [classes.index(MIRRORED.get(name, name)) for name in classes]
+        probabilities[mirrored[test]] = probabilities[mirrored[test]][:, swap]  # back to the original direction
         if wandb_logger:
             wandb_logger.log_summary({f"baseline/{name}": value for name, value in baselines.items()})
             wandb_logger.finish()

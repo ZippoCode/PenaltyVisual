@@ -6,5 +6,8 @@ yt-dlp[default]==2025.9.26
 wandb==0.22.3
 modal==1.7.1
 jupyter==1.1.1
+# Whole-body pose (scripts/pose/extract_wholebody.py). On a CUDA machine install onnxruntime-gpu instead.
+rtmlib==0.0.16
+onnxruntime==1.32.0
 # roboflow==1.2.10, needed only by scripts/data/download_dataset.py, is left out on purpose:
 # it installs a second OpenCV without windows over this one. Use a separate environment for it.
