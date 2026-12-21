@@ -10,6 +10,7 @@ the files keep the same relative paths in a private Modal volume.
 ``upload`` is needed once, and again when crops, annotations or groups change. ``train`` downloads the
 results at the end; with ``--detach`` it goes on if this computer disconnects, and ``download``
 fetches the results later. They are the same files written by the training script, with the folds joined.
+If the ``WANDB_`` keys are in ``.env``, every fold can be followed live on Weights & Biases.
 """
 import json
 import os
@@ -24,6 +25,7 @@ from typing import Dict, List
 
 import modal
 import yaml
+from dotenv import dotenv_values
 
 # In the container this variable is set by the image; on this computer it can select another config file.
 CONFIG_FILE = Path(os.environ.get('PENALTY_CONFIG') or Path(__file__).resolve().parents[2] / 'configs' / 'config.yaml')
@@ -41,6 +43,7 @@ def build_image() -> modal.Image:
              # The pretrained weights are stored in the image, not downloaded by every fold.
              .run_commands('python -c "from torchvision.models.video import mvit_v2_s, MViT_V2_S_Weights as W; '
                            'mvit_v2_s(weights=W.KINETICS400_V1)"')
+             .pip_install('wandb==0.22.3', 'python-dotenv==1.1.1')
              .env({'PYTHONPATH': str(PROJECT_DIR / 'src'),
                    'PENALTY_CONFIG': str(PROJECT_DIR / 'configs' / 'config.yaml')}))
     if modal.is_local():
@@ -50,6 +53,12 @@ def build_image() -> modal.Image:
                                  str(PROJECT_DIR / 'scripts' / 'train' / 'run_train_kfold.py'))
                  .add_local_file(CONFIG_FILE, str(PROJECT_DIR / 'configs' / 'config.yaml')))
     return image
+
+
+def wandb_secret() -> modal.Secret:
+    """Only the Weights & Biases keys leave this computer, not the rest of ``.env``."""
+    values = dotenv_values(Path(__file__).resolve().parents[2] / '.env') if modal.is_local() else {}
+    return modal.Secret.from_dict({key: value for key, value in values.items() if key.startswith('WANDB_') and value})
 
 
 app = modal.App('penalty-visual', image=build_image())
@@ -88,9 +97,12 @@ def merge_folds(run_dir: Path, folds: List[int]) -> Dict:
 
 @app.function(gpu=SETTINGS['gpu'], cpu=SETTINGS['cpu'], memory=SETTINGS['memory_gb'] * 1024,
               timeout=int(SETTINGS['max_hours'] * 3600), max_containers=SETTINGS['max_gpus'],
+              secrets=[wandb_secret()],
               volumes={str(VOLUME_DIR): volume})
 def train_fold(name: str, fold: int, options: List[str]) -> None:
     config = {**CONFIG, 'paths': {**PATHS, 'project_root': str(VOLUME_DIR)}}
+    if os.environ.get('WANDB_PROJECT'):
+        options = [*options, '--wandb', '--run_name', name]
     with tempfile.NamedTemporaryFile('w', suffix='.yaml') as config_file:
         yaml.safe_dump(config, config_file)
         config_file.flush()
@@ -148,7 +160,7 @@ def compress(source: Path, target: Path) -> None:
 def train(name: str, options: str = '', folds: int = 5, only_folds: str = '') -> None:
     """``options`` goes to the training script; ``only_folds`` is a list such as "0,2"."""
     arguments = shlex.split(options)
-    managed = {'--folds', '--only_folds', '--output_dir', '--config'} & {item.split('=')[0] for item in arguments}
+    managed = {'--folds', '--only_folds', '--output_dir', '--config', '--wandb', '--run_name'} & {item.split('=')[0] for item in arguments}
     if managed:
         raise SystemExit(f"Not allowed in --options: {', '.join(sorted(managed))}")
     if '--test_groups' in arguments:

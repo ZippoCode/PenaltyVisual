@@ -29,6 +29,7 @@ paths:
   # Results
   checkpoints_dir: checkpoints/classifier
   finetune_dir: output/finetune
+  prediction_videos_dir: output/prediction_videos        # render_predictions.py, private: TV footage
   mvit_inputs_dir: diagnostics/mvit_inputs
   keypoints_probe_dir: diagnostics/keypoints_probe
   clip_check_dir: diagnostics/clip_check                 # report of check_clips.py

@@ -8,7 +8,8 @@ from penalty_visual.utils.logger import logger
 
 class WandBLogger:
 
-    def __init__(self, experiment_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None):
+    def __init__(self, experiment_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None,
+                 group: Optional[str] = None):
         load_dotenv()
         wandb_api_key = os.getenv("WANDB_API_KEY")
         if wandb_api_key:
@@ -23,6 +24,7 @@ class WandBLogger:
                 project=self.project,
                 entity=self.entity,
                 name=experiment_name,
+                group=group,
                 config=config
             )
             logger.info(f"WandB logging enabled - Project: {self.project}, Entity: {self.entity}")

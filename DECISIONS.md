@@ -6,10 +6,9 @@ passaggi intermedi, resta nella cronologia git: `git show 790fcda:DECISIONS.md`.
 
 ## Stato al 2026-12-20
 
-- **Dataset:** 716 clip annotate in `data/penalty_clips/`, numerate da 1 a 716 senza buchi; 701 hanno i ritagli per l'addestramento. Le 646–716 sono state aggiunte il 2026-12-20: nessun risultato qui sotto le comprende.
-- **Risultato:** nessun modello batte la baseline più semplice, cioè prevedere la direzione dal solo piede del tiratore (sinistra/destra 56,4% su 530 clip).
-- **Pista aperta:** nelle inquadrature diagonali il fine-tuning ha dato un indizio (AUC 0,635 su 243 clip). Il sottogruppo è stato scelto guardando i risultati, quindi va confermato su clip diagonali nuove, usate solo come verifica.
-- **Prossimo passo:** verificare la pista aperta sulle 51 clip `diagonal` tra le 646–716, prima di usarle per addestrare; poi ripetere le prove su tutte le 716.
+- **Dataset:** 716 clip annotate in `data/penalty_clips/`, numerate da 1 a 716 senza buchi; 701 hanno i ritagli per l'addestramento, 586 sono tiri a sinistra o a destra.
+- **Risultato:** nessun modello batte con sicurezza la baseline più semplice, cioè prevedere la direzione dal solo piede del tiratore. Il fine-tuning arriva al 57,0% contro 56,0%.
+- **Pista aperta:** nelle inquadrature diagonali il fine-tuning ordina i tiri meglio del caso (AUC 0,672). Vedi "Cross-validation sul dataset pulito".
 
 ## Obiettivo e regole di valutazione
 
@@ -101,6 +100,8 @@ passaggi intermedi, resta nella cronologia git: `git show 790fcda:DECISIONS.md`.
 - **Provenienza delle 646–716:** un video per gruppo: 646–658, 659–670, 671–680, 681–689, 690–699, 700–704 (una partita ciascuno) e 705–716 (raccolta dei Mondiali 2018). Dopo l'unione al dataset, il 2026-12-20, i video scaricati e `data/new_clips/` sono stati eliminati.
 - **Da sapere sulle clip nuove:** nelle raccolte di partite diverse molti rigori vicini vengono scartati come replay. Le 646–670 vengono da una prima versione, con alcuni tempi corretti a mano. Le 681–689 hanno le bande nere ai lati. Dalla 714 sono stati tolti i primi 32 fotogrammi, di un'altra scena: il controllo automatico non li aveva segnalati. Il momento del tiro è stato controllato a vista su tutte; in 681, 682, 688 e 689 resta incerto. Una è stata tolta perché uguale alla 255 (raccolta dei Mondiali 2018).
 - **Limiti:** salta i rigori durante la partita; nelle compilation non riconosce i replay.
+- **Provenienza delle 717–762 (unite il 2026-12-21):** 717–735 da una raccolta della Premier League (un gruppo per rigore, g706–g723; 718 e 733, stesso tiratore, nello stesso gruppo), 736–743 da Chelsea–Eintracht 2019 (g724), 744–753 da Colombia–Inghilterra 2018 (g725), 754–762 da Inghilterra–Giappone U17 2017 (g726). Numeri vecchi, video e secondi in `data/renumbering_new_clips_20261221.csv`; tabelle precedenti in `data/replaced_originals/before_new_clips_20261221/`. Etichette proposte in automatico e corrette a mano: `side` e `height` proposti erano sbagliati in 14 e 10 clip su 46. Il momento del tiro è controllato a vista su tutte; la stima automatica sbagliava in 7.
+- **Uso delle 717–762:** test separato per verificare l'indizio sulle diagonali (`--test_groups g706 … g726`), non per l'addestramento, finché non si decide diversamente.
 
 ### Controllo delle clip prima di annotarle (2026-12-20)
 - **Decisione:** `scripts/data/check_clips.py` cerca doppioni, video illeggibili o in un altro formato, cambi di inquadratura nei fotogrammi usati dal modello, righe mancanti nelle tabelle e clip che iniziano tardi. Segnala soltanto, non modifica niente. Risultati in `diagnostics/clip_check/`.
@@ -160,6 +161,23 @@ passaggi intermedi, resta nella cronologia git: `git show 790fcda:DECISIONS.md`.
 ### Dove si tiene traccia del lavoro (2026-11-28)
 - **Decisione:** Todoist contiene solo la roadmap; decisioni e stato stanno in questo file.
 
+## Risultati
+
+### Cross-validation sul dataset pulito (2026-12-20)
+Fine-tuning di MViTv2-S, sinistra/destra, 5 fold con le partite separate, modello dell'ultima epoca. Intervalli al 95%, ricampionando le partite intere.
+
+| Prova | Clip | Modello | Solo piede | Classe più frequente | AUC del modello |
+|---|---|---|---|---|---|
+| Tutto il dataset | 586 | 57,0% (52,6–61,4) | 56,0% (52,2–59,4) | 51,7% | 0,602 (0,556–0,658) |
+| Addestrato sulle 1–645, provato sulle 646–716 | 56 | 60,7% (50,0–74,5) | 51,8% (40,0–63,3) | 55,4% | 0,663 (0,523–0,825) |
+
+- **Conclusione:** il modello non batte il solo piede: la differenza è di 1 punto, con intervallo da -3,8 a +6,5.
+- **Segnale debole:** l'AUC sopra 0,5 dice che qualcosa nelle immagini c'è. Viene dalle diagonali (AUC 0,672, 0,601–0,750, 285 clip), non dalle laterali (0,523, 0,457–0,609, 270 clip). Sulle 40 diagonali nuove è 0,711 (0,497–0,962): un indizio, non una conferma.
+- **Senza gli ultimi 3 fotogrammi (0,12 secondi):** accuratezza 52,4%, AUC 0,575 (0,530–0,633); diagonali 0,604 (0,543–0,677). Il segnale cala ma non sparisce. Questa prova non distingue se la parte persa sia il movimento finale della gamba o un pallone già in moto in qualche clip.
+- **Overfitting:** la loss di test sale da 0,697 a 0,733 mentre quella di addestramento scende. Le probabilità sono gonfiate: sopra l'80% il modello ha ragione nel 64% dei casi.
+- **Rincorsa e finte:** `run_speed` e `fake` annotate a mano non aggiungono niente al piede (55,1% contro 56,0%).
+- **Non provato:** coprire lo sfondo attorno al tiratore; misurare lunghezza e angolo della rincorsa, che la finestra di 1,3 secondi può tagliare.
+
 ## Strade chiuse
 
 Le percentuali vanno confrontate solo dentro la stessa riga: cambiano le clip e il modo di dividerle.
@@ -181,7 +199,7 @@ Le percentuali vanno confrontate solo dentro la stessa riga: cambiano le clip e 
 - **Già provato:** posa 2D, profondità grezza, coordinate 3D, YOLO-Pose (sceglieva spesso la persona sbagliata).
 - **Non provato:** modelli di posa specifici per lo sport; feature che descrivono la dinamica del gesto, invece della mediana.
 
-### Fine-tuning di MViTv2-S sui ritagli (chiusa il 2026-12-18)
+### Fine-tuning di MViTv2-S sui ritagli (misura del 2026-12-18, rifatta il 2026-12-20 in "Risultati")
 - **Esito:** con i filmati separati AUC 0,549 (IC 95% 0,498–0,599), non distinguibile con sicurezza dal caso. Aggiunto al piede non lo migliora (55,2% contro 56,4%).
 - **Per inquadratura (analisi esplorativa):** diagonale AUC 0,635 (0,560–0,708; 243 clip), laterale 0,479 (0,412–0,545; 257 clip).
 - **Alternative:** provare altri iperparametri sulle stesse clip (scartata: con così pochi dati si rischia di scegliere una configurazione che va bene per caso).

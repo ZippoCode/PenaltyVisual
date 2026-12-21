@@ -172,6 +172,14 @@ python scripts/train/run_train_kfold.py
 
 Clips of the same match or kicker, listed in `paths.clip_groups_file` (a CSV with `video_file` and `group`), always stay in the same fold; `--ignore_groups` mixes them. `--test_groups` trains once on all the other groups and scores on the given ones.
 
+`--wandb` sends the metrics of every epoch to Weights & Biases (keys in `.env`); on Modal it is on whenever those keys are set.
+
+To see the predictions on the videos, stopped at the contact and then compared with the real shot:
+
+```bash
+python scripts/diagnostics/render_predictions.py --run my_run
+```
+
 The same training also runs on rented GPUs, one per fold at the same time, through [Modal](https://modal.com). It needs a Modal account and its client (`pip install -r requirements-dev.txt`); GPU, time limit and volume name are in the `modal` section of the config.
 
 ```bash

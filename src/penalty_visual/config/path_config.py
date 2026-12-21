@@ -25,6 +25,7 @@ class PathConfig:
     yolo_dataset_dir: Path
     checkpoints_dir: Path
     finetune_dir: Path
+    prediction_videos_dir: Path
     mvit_inputs_dir: Path
     keypoints_probe_dir: Path
     clip_check_dir: Path

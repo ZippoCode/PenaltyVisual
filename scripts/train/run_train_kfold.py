@@ -19,13 +19,14 @@ are never mirrored: that would swap left and right, and the kicking foot.
 
 Writes to ``--output_dir``: ``predictions.csv`` (the probabilities of every clip when
 it was held out), ``history.csv`` (one row per fold and epoch) and ``results.json``.
+``--wandb`` also sends the metrics of every epoch to Weights & Biases, one run per fold.
 """
 import argparse
 import json
 import math
 import time
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 import numpy as np
 import pandas as pd
@@ -40,6 +41,7 @@ from torchvision.models.video import MViT_V2_S_Weights, mvit_v2_s
 from penalty_visual.config.config import Config, add_config_option
 from penalty_visual.utils import logger
 from penalty_visual.utils.seed import set_seed
+from penalty_visual.utils.wandb_logger import WandBLogger
 
 NUM_FRAMES = 16
 
@@ -148,7 +150,7 @@ def predict(model: nn.Module, clips: torch.Tensor, device: torch.device, batch_s
 
 
 def train_fold(clips: torch.Tensor, labels: np.ndarray, train: np.ndarray, test: np.ndarray, num_classes: int,
-               args: argparse.Namespace, device: torch.device) -> tuple:
+               args: argparse.Namespace, device: torch.device, wandb_logger: Optional[WandBLogger] = None) -> tuple:
     """Train on one fold; returns the probabilities of the held-out clips and the history."""
     model = build_model(num_classes, args.trainable_blocks, args.dropout).to(device)
     backbone = [p for n, p in model.named_parameters() if p.requires_grad and not n.startswith('head')]
@@ -184,6 +186,8 @@ def train_fold(clips: torch.Tensor, labels: np.ndarray, train: np.ndarray, test:
                'test_loss': float(-np.log(probabilities[np.arange(len(test)), labels[test]] + 1e-9).mean()),
                'test_accuracy': float((probabilities.argmax(1) == labels[test]).mean())}
         history.append(row)
+        if wandb_logger:
+            wandb_logger.log({name.replace('_', '/', 1): value for name, value in row.items()}, step=epoch)
         logger.info(f"epoch {epoch}/{args.epochs}: train loss {row['train_loss']:.3f} acc {row['train_accuracy']:.3f}"
                     f" | test loss {row['test_loss']:.3f} acc {row['test_accuracy']:.3f} ({time.time() - start:.0f}s)")
     return probabilities, history
@@ -229,6 +233,8 @@ def main() -> None:
     parser.add_argument('--dropout', type=float, default=0.5)
     parser.add_argument('--label_smoothing', type=float, default=0.1)
     parser.add_argument('--seed', type=int, default=42)
+    parser.add_argument('--wandb', action='store_true', help='Follow the training on Weights & Biases (keys in .env)')
+    parser.add_argument('--run_name', help='Group of the folds on Weights & Biases. Default: name of the output folder')
     args = parser.parse_args()
     paths = Config.from_yaml(args.config).paths
     if args.test_groups:
@@ -265,9 +271,18 @@ def main() -> None:
         train, test = folds[fold]
         logger.info(f"Fold {fold + 1}/{args.folds}: {len(train)} training clips, {len(test)} held out")
         set_seed(args.seed + fold)
-        probabilities, history = train_fold(clips, labels, train, test, len(classes), args, device)
-        results.append({'fold': fold, 'model': history[-1]['test_accuracy'],
-                        **baseline_accuracy(foot, labels, train, test)})
+        baselines = baseline_accuracy(foot, labels, train, test)
+        wandb_logger = None
+        if args.wandb:
+            run_name = args.run_name or args.output_dir.name
+            wandb_logger = WandBLogger(f"{run_name}_fold{fold}", group=run_name, config={
+                'fold': fold, 'train_clips': len(train), 'test_clips': len(test), 'device': device.type,
+                **{k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}})
+        probabilities, history = train_fold(clips, labels, train, test, len(classes), args, device, wandb_logger)
+        if wandb_logger:
+            wandb_logger.log_summary({f"baseline/{name}": value for name, value in baselines.items()})
+            wandb_logger.finish()
+        results.append({'fold': fold, 'model': history[-1]['test_accuracy'], **baselines})
         histories += [{'fold': fold, **row} for row in history]
         held_out = annotations.loc[test, ['clip', args.label]].rename(columns={args.label: 'label'})
         predictions.append(held_out.assign(fold=fold, **{f"p_{c}": probabilities[:, i]
