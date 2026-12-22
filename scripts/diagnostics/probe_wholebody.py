@@ -10,7 +10,8 @@ left. In the image the kicker's left is the side towards the camera for ``diagon
 for ``lateral`` clips and to the left of the screen for ``frontal`` clips (camera behind the kicker);
 ``side`` clips are left out. For left-footed kickers every left-right measure is mirrored, so the
 model always answers the same question: natural side (left for a right-footer) or the other one.
-Lengths are divided by the height of the kicker box at the contact.
+Lengths are divided by the height of the kicker box at the contact. Mostly vertical vectors (trunk, support
+leg) use only their horizontal part in the image, so that a straight body does not look leaning in oblique views.
 
 Measures (at the contact, the last frame before the kick, unless said otherwise):
 hips and shoulders lines (``hip_u``, ``hip_v``, ``shoulder_u``, ``shoulder_v``), trunk lean
@@ -19,6 +20,13 @@ from the support ankle (``kick_u``, ``kick_v``), support foot direction heel to 
 (``support_foot_u``, ``support_foot_v``), their change over the last ``--recent`` frames
 (``d_*``), hip speed along and across the run-up (``speed_u``, ``speed_v``) and the bend of the
 run-up between the earlier and the last part (``run_bend``).
+
+When ``paths.keeper_boxes_dir`` and ``paths.keeper_keypoints_dir`` have the goalkeeper of a clip
+(``scripts/pose/extract_keeper.py``), goalkeeper measures are added, with the prefix ``gk_``: position from the
+goal centre (``gk_offset_v``), shift and speed across the goal in the last second and frames (``gk_shift_v``,
+``gk_speed_v``), crouch (``gk_crouch``: box height at the contact over the earlier one), trunk lean and weight
+over the feet across the goal (``gk_trunk_v``, ``gk_weight_v``, and their changes), stance and arm width.
+Two more models use them: ``keeper`` (foot and goalkeeper) and ``pose_keeper`` (foot, kicker and goalkeeper).
 
 Writes to ``paths.wholebody_probe_dir/<name>``: ``features.csv``, ``univariate.csv`` (AUC of each
 measure alone, exploratory) and one folder per model (``foot``, ``pose``, ``foot_pose``) with
@@ -91,11 +99,20 @@ def clip_measures(keypoints: np.ndarray, boxes: np.ndarray, camera: str, foot: s
     def project(vectors: np.ndarray, scale: float = height) -> tuple:
         return vectors @ u / scale, mirror * (vectors @ v) / scale
 
+    def project_upright(vectors: np.ndarray) -> tuple:
+        """For vectors that are mostly vertical (trunk, leg): only their horizontal part in the image.
+
+        Projected on ``u`` and ``v``, a vertical vector would look like a lean wherever the axes point down the
+        screen, as in oblique views; its horizontal part is a lean in every view.
+        """
+        horizontal = vectors[:, 0]
+        return horizontal * np.sign(u[0]) / height, mirror * horizontal * np.sign(v[0]) / height
+
     per_frame = {}
     per_frame['hip_u'], per_frame['hip_v'] = project(keypoints[:, L_HIP] - keypoints[:, R_HIP])
     per_frame['shoulder_u'], per_frame['shoulder_v'] = project(keypoints[:, L_SHOULDER] - keypoints[:, R_SHOULDER])
-    per_frame['trunk_u'], per_frame['trunk_v'] = project(shoulders - hips)
-    per_frame['support_u'], per_frame['support_v'] = project(keypoints[:, support] - hips)
+    per_frame['trunk_u'], per_frame['trunk_v'] = project_upright(shoulders - hips)
+    per_frame['support_u'], per_frame['support_v'] = project_upright(keypoints[:, support] - hips)
     per_frame['kick_u'], per_frame['kick_v'] = project(keypoints[:, kicking] - keypoints[:, support])
     foot_vector = keypoints[:, toe] - keypoints[:, heel]
     length = np.linalg.norm(foot_vector, axis=1)
@@ -115,6 +132,62 @@ def clip_measures(keypoints: np.ndarray, boxes: np.ndarray, camera: str, foot: s
         measures['run_bend'] = mirror * float(np.arctan2(before @ v, before @ u))
     else:
         measures['run_bend'] = np.nan
+    return measures
+
+
+L_WRIST, R_WRIST = 9, 10
+
+
+def last_valid(values: np.ndarray) -> Optional[int]:
+    valid = np.flatnonzero(np.isfinite(values.reshape(len(values), -1)).all(axis=1))
+    return int(valid[-1]) if len(valid) else None
+
+
+def keeper_measures(kicker_keypoints: np.ndarray, camera: str, foot: str, recent: int, boxes_file: Path,
+                    pose_file: Path) -> Dict:
+    """Goalkeeper measures, in the kicker's frame (``v`` towards the kicker's left, mirrored for left-footers).
+
+    Positions are divided by the goal width, body measures by the goalkeeper box height.
+    """
+    hips = (kicker_keypoints[:, L_HIP] + kicker_keypoints[:, R_HIP]) / 2
+    axes = run_axes(hips, camera, recent)
+    if axes is None or not boxes_file.exists():
+        return {}
+    _, v = axes
+    mirror = 1.0 if foot == 'right' else -1.0
+    with np.load(boxes_file) as found:
+        goals, keepers = found['goal_boxes'], found['keeper_boxes']
+    centre = lambda boxes: np.stack([(boxes[:, 0] + boxes[:, 2]) / 2, (boxes[:, 1] + boxes[:, 3]) / 2], axis=1)
+    keeper_centre, goal_centre = centre(keepers), centre(goals)
+    last = last_valid(keepers)
+    if last is None:
+        return {}
+    goal_width = goals[last, 2] - goals[last, 0]
+    first = int(np.flatnonzero(np.isfinite(keepers[:, 0]))[0])
+    start = max(first, last - recent)
+    side = lambda vector: mirror * float(vector @ v) / goal_width
+    heights = keepers[:, 3] - keepers[:, 1]
+    measures = {'gk_offset_v': side(keeper_centre[last] - goal_centre[last]),
+                'gk_shift_v': side(keeper_centre[last] - keeper_centre[first]),
+                'gk_speed_v': side(keeper_centre[last] - keeper_centre[start]) / max(1, last - start),
+                'gk_crouch': float(heights[last] / np.nanmedian(heights[: max(1, len(heights) // 2)]))}
+    if pose_file.exists():
+        with np.load(pose_file) as pose:
+            points = pose['keypoints']
+        frame = last_valid(points)
+        if frame is not None:
+            height = heights[frame]
+            middle = lambda a, b: (points[:, a] + points[:, b]) / 2
+            hips_k, shoulders_k, ankles_k = middle(L_HIP, R_HIP), middle(L_SHOULDER, R_SHOULDER), middle(L_ANKLE, R_ANKLE)
+            # Horizontal part only: these vectors are mostly vertical (see clip_measures).
+            trunk = mirror * (shoulders_k - hips_k)[:, 0] * np.sign(v[0]) / height
+            weight = mirror * (hips_k - ankles_k)[:, 0] * np.sign(v[0]) / height
+            before = max(0, frame - recent)
+            measures.update({
+                'gk_trunk_v': trunk[frame], 'gk_weight_v': weight[frame],
+                'gk_d_trunk_v': trunk[frame] - trunk[before], 'gk_d_weight_v': weight[frame] - weight[before],
+                'gk_stance': float(np.linalg.norm(points[frame, L_ANKLE] - points[frame, R_ANKLE]) / height),
+                'gk_arms': float(np.linalg.norm(points[frame, L_WRIST] - points[frame, R_WRIST]) / height)})
     return measures
 
 
@@ -185,6 +258,9 @@ def main() -> None:
         if pose_file.exists() and row.camera_angle in ('diagonal', 'lateral', 'frontal'):
             with np.load(pose_file) as pose:
                 measures = clip_measures(pose['keypoints'], pose['boxes'], row.camera_angle, row.foot, args.recent)
+                measures.update(keeper_measures(pose['keypoints'], row.camera_angle, row.foot, args.recent,
+                                                paths.keeper_boxes_dir / f'{row.clip}.npz',
+                                                paths.keeper_keypoints_dir / f'{row.clip}.npz'))
         rows.append({'clip': row.clip, **measures})
     features = clips.merge(pd.DataFrame(rows), on='clip', how='left')
     pose_columns = [column for column in features.columns if column not in clips.columns]
@@ -203,7 +279,12 @@ def main() -> None:
     pd.DataFrame(univariate).sort_values('auc_natural_side').to_csv(output_dir / 'univariate.csv', index=False)
 
     features['left_footed'] = (features['foot'] == 'left').astype(float)
-    models = {'foot': ['left_footed'], 'pose': pose_columns, 'foot_pose': ['left_footed', *pose_columns]}
+    keeper_columns = [column for column in pose_columns if column.startswith('gk_')]
+    kicker_columns = [column for column in pose_columns if not column.startswith('gk_')]
+    models = {'foot': ['left_footed'], 'pose': kicker_columns, 'foot_pose': ['left_footed', *kicker_columns]}
+    if keeper_columns:
+        models.update({'keeper': ['left_footed', *keeper_columns],
+                       'pose_keeper': ['left_footed', *kicker_columns, *keeper_columns]})
     summary = {}
     for name, columns in models.items():
         predictions = to_sides(features, cross_validate(features, columns, args.C))

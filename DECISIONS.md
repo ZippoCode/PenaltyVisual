@@ -4,11 +4,12 @@ Qui c'è solo quello che vale oggi, diviso per argomento. La data è quella dell
 Gli esperimenti conclusi sono riassunti in "Strade chiuse". Il diario completo, con tutti i
 passaggi intermedi, resta nella cronologia git: `git show 790fcda:DECISIONS.md`.
 
-## Stato al 2026-12-21
+## Stato al 2026-12-22
 
 - **Dataset:** 762 clip annotate in `data/penalty_clips/`, numerate da 1 a 762 senza buchi; 747 hanno i ritagli per l'addestramento, 624 sono tiri a sinistra o a destra. Le 717–762 sono tenute da parte come test.
 - **Risultato:** sul totale nessun modello batte con sicurezza la baseline più semplice, cioè prevedere la direzione dal solo piede del tiratore. Il fine-tuning arriva al 57,0% contro 56,0%.
 - **Pista aperta:** nelle inquadrature diagonali il fine-tuning batte il piede (63,2% contro 52,3%), nelle laterali è peggio (51,9% contro 60,4%). Le clip nuove sono troppo poche per confermarlo. Vedi "Analisi degli errori".
+- **Strade provate il 2026-12-21/22:** posa whole-body del tiratore e posizione e posa del portiere prima del contatto. Nessuna batte il piede: vedi "Posa whole-body del tiratore" e "Portiere prima del contatto".
 
 ## Obiettivo e regole di valutazione
 
@@ -206,11 +207,28 @@ Posa RTMW (133 punti, talloni e punte) negli ultimi fino a 75 fotogrammi prima d
 | Piede + posa | 56,5% (52,0–61,5) | +0,5 (−4,0 / +5,6) | 0,580 (0,532–0,640) |
 | Media video + posa (esplorativa) | 59,0% (55,7–63,2) | +3,1 (−1,1 / +8,8) | 0,616 (0,564–0,681) |
 
-- **Conclusione:** la soglia del 65% non è raggiunta e la posa non batte il piede con sicurezza. Il segnale c'è ma è debole (AUC 0,578).
+- **Correzione (2026-12-22):** in questa prima versione busto e gamba d'appoggio, vettori quasi verticali, erano proiettati su assi che nelle inquadrature oblique puntano verso il basso dello schermo: un corpo dritto risultava inclinato. Misurati con la sola componente orizzontale (`probe_wholebody.py` attuale), la posa del tiratore scende al 53,8% (49,6–58,4), AUC 0,543 (0,489–0,589), 2,2 punti sotto il piede; l'inclinazione del busto passa da AUC 0,426 a 0,505. La tabella sopra e i punti sotto valgono solo per la prima versione: il segnale veniva in buona parte dal difetto. La media video + posa non è più valida.
+- **Conclusione:** la soglia del 65% non è raggiunta e la posa del tiratore non batte il piede.
 - **Prova di fattibilità:** a un'altezza mediana di 102 pixel anche, ginocchia, caviglie e spalle sono affidabili; la direzione del piede (tallone → punta, 3–6 pixel) no. Il 91% dei ritagli era già ingrandito: uno zoom non porta informazione nuova.
 - **Diverso dal video:** con le grandezze nel sistema del tiratore la posa funziona in modo simile nelle due inquadrature (AUC 0,592 diagonali, 0,562 laterali), mentre il video funziona solo nelle diagonali.
 - **Grandezze più informative (da sole, esplorativo, 30 provate):** posizione del piede d'appoggio lungo la rincorsa (AUC 0,576) e inclinazione del busto avanti/indietro (0,426): contano più le grandezze lungo la rincorsa che quelle laterali.
 - **Video e posa insieme:** le probabilità sono poco correlate (0,15). La media arriva al 59,0%; nelle diagonali 61,4% contro 52,3% del piede (+9,1, da +3,7 a +16,0). È stata scelta dopo aver visto i risultati: va confermata su clip nuove.
+
+### Portiere prima del contatto (2026-12-22)
+`scripts/pose/extract_keeper.py`, calcolato su Modal (`scripts/pose/run_keeper_modal.py`). Negli ultimi 25 fotogrammi prima del calcio: la porta con Grounding DINO (prompt "soccer goal"), il portiere come la persona tra i pali (`yolo11x-pose` sulla zona della porta ingrandita, escluso il tiratore), poi la sua posa con RTMW. Porta trovata nel 100% dei fotogrammi, portiere nel 94,9%, assente in 3 clip. Prova a vista su 20 clip: 17 portieri trovati, mai una persona sbagliata. Rilevatore del portiere allenato apposta (scartato): non serviva, la regola sulla porta basta.
+
+Grandezze nel sistema del tiratore, divise per la larghezza della porta o l'altezza del portiere: posizione rispetto al centro della porta, spostamento e velocità laterali nell'ultimo secondo, abbassamento, busto e peso spostati di lato, larghezza di gambe e braccia. Stesse 586 clip e stessi fold della cross-validation video, intervalli al 95% ricampionando le partite.
+
+| Modello | Accuratezza | Meno il piede | AUC |
+|---|---|---|---|
+| Solo piede | 56,0% | — | 0,534 |
+| Portiere + piede | 54,3% (50,6–58,3) | −1,7 (−5,3 / +1,0) | 0,553 (0,504–0,598) |
+| Tiratore + portiere + piede | 53,1% (49,2–56,4) | −2,9 (−7,4 / +0,7) | 0,546 (0,489–0,588) |
+
+- **Conclusione:** il portiere non aiuta a prevedere il lato rispetto al piede.
+- **Indizio debole e coerente:** posizione, spostamento e velocità del portiere verso un lato vanno nella stessa direzione (AUC tra 0,448 e 0,454, ciascuna da sola): il tiro tende ad andare dalla parte opposta. Effetto piccolo, esplorativo.
+- **Limiti:** posizioni misurate nell'immagine, non in metri sul campo; il portiere è spesso alto 30–60 pixel, quindi la sua posa è approssimativa.
+- **Passo possibile:** misurare in metri sul terreno con la geometria della scena (porta larga 7,32 m, dischetto a 11 m; `cv2.findHomography` o calibrazione del campo come in SoccerNet).
 
 ## Strade chiuse
 

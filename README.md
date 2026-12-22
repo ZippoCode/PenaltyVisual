@@ -193,7 +193,17 @@ python scripts/pose/extract_wholebody.py                  # CPU
 python scripts/pose/extract_wholebody.py --device cuda    # GPU, with onnxruntime-gpu instead of onnxruntime
 ```
 
-Then, to measure the kicker's body in their own frame (run-up direction, their left) and score a logistic regression next to the kicking foot, on the same clips and folds as a fine-tuning run:
+To find the goal and the goalkeeper in the last second before the kick (the goal with an open-vocabulary detector, the goalkeeper as the person between the posts), and then the goalkeeper's pose; settings in the `keeper` section of the config. On the whole dataset it runs on Modal:
+
+```bash
+python scripts/pose/extract_keeper.py --clips penalty_012          # boxes, a few clips on this computer
+python scripts/pose/extract_keeper.py --pose --clips penalty_012   # goalkeeper pose from those boxes
+modal run scripts/pose/run_keeper_modal.py::upload                 # clips and kick frames, once
+modal run --detach scripts/pose/run_keeper_modal.py::extract
+modal run --detach scripts/pose/run_keeper_modal.py::pose
+```
+
+Then, to measure the kicker's body (and the goalkeeper, when found) in the kicker's own frame (run-up direction, their left) and score a logistic regression next to the kicking foot, on the same clips and folds as a fine-tuning run:
 
 ```bash
 python scripts/diagnostics/probe_wholebody.py --name pose_v1 --folds_from output/finetune/my_run/predictions.csv

@@ -18,6 +18,8 @@ paths:
   embeddings_dir: data/embeddings
   keypoints_dir: data/keypoints
   wholebody_keypoints_dir: data/keypoints_wholebody     # extract_wholebody.py
+  keeper_boxes_dir: data/keeper_boxes                   # extract_keeper.py: goal and goalkeeper boxes
+  keeper_keypoints_dir: data/keypoints_keeper           # extract_keeper.py --pose
   model_inputs_dir: data/model_inputs
 
   # New material
@@ -120,6 +122,17 @@ wholebody:
   input_size: [288, 384]                                  # width, height of the model input
   max_frames: 75                                          # frames before the kick (3 s at 25 fps)
   box_margin: 0.15                                        # the kicker box is enlarged by this on every side
+
+# Goal and goalkeeper in the frames before the kick (scripts/pose/extract_keeper.py)
+keeper:
+  goal_model: IDEA-Research/grounding-dino-base           # open-vocabulary detector, from Hugging Face
+  goal_prompt: soccer goal
+  goal_threshold: 0.25
+  goal_every: 5                                           # goal searched every N frames, interpolated in between
+  frames: 25                                              # frames before the kick (1 s at 25 fps)
+  person_confidence: 0.15
+  region_width: 960                                       # the goal region is enlarged to this width
+  pose_margin: 0.2                                        # the goalkeeper box is enlarged by this for the pose
 
 modal:
   project_dir: /project                                   # code, inside the container

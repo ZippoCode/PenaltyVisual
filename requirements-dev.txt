@@ -9,5 +9,7 @@ jupyter==1.1.1
 # Whole-body pose (scripts/pose/extract_wholebody.py). On a CUDA machine install onnxruntime-gpu instead.
 rtmlib==0.0.16
 onnxruntime==1.32.0
+# Goal detection (scripts/pose/extract_keeper.py)
+transformers==5.27.1
 # roboflow==1.2.10, needed only by scripts/data/download_dataset.py, is left out on purpose:
 # it installs a second OpenCV without windows over this one. Use a separate environment for it.
