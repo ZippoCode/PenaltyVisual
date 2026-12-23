@@ -20,6 +20,9 @@ paths:
   wholebody_keypoints_dir: data/keypoints_wholebody     # extract_wholebody.py
   keeper_boxes_dir: data/keeper_boxes                   # extract_keeper.py: goal and goalkeeper boxes
   keeper_keypoints_dir: data/keypoints_keeper           # extract_keeper.py --pose
+  pitch_calibration_dir: data/pitch_calibration         # extract_pitch.py: image to pitch metres
+  calibration_repo_dir: external/nbjw                    # No Bells Just Whistles (GPL v2), cloned separately
+  calibration_weights_dir: external/nbjw_weights
   model_inputs_dir: data/model_inputs
 
   # New material
@@ -133,6 +136,18 @@ keeper:
   person_confidence: 0.15
   region_width: 960                                       # the goal region is enlarged to this width
   pose_margin: 0.2                                        # the goalkeeper box is enlarged by this for the pose
+
+# Camera calibration on the pitch (scripts/pose/extract_pitch.py)
+pitch:
+  repository: https://github.com/mguti97/No-Bells-Just-Whistles.git
+  commit: bd993b31c2917096c23bb8aadf148314d17f8345
+  weights_url: https://github.com/mguti97/No-Bells-Just-Whistles/releases/download/v1.0.0
+  weights_keypoints: SV_kp
+  weights_lines: SV_lines
+  keypoint_threshold: 0.1486
+  line_threshold: 0.3880
+  frames: 75                                              # frames before the kick (3 s at 25 fps)
+  every: 5                                                # one calibration every N frames, the contact included
 
 modal:
   project_dir: /project                                   # code, inside the container

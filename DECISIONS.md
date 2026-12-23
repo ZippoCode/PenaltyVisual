@@ -4,12 +4,13 @@ Qui c'è solo quello che vale oggi, diviso per argomento. La data è quella dell
 Gli esperimenti conclusi sono riassunti in "Strade chiuse". Il diario completo, con tutti i
 passaggi intermedi, resta nella cronologia git: `git show 790fcda:DECISIONS.md`.
 
-## Stato al 2026-12-22
+## Stato al 2026-12-23
 
 - **Dataset:** 762 clip annotate in `data/penalty_clips/`, numerate da 1 a 762 senza buchi; 747 hanno i ritagli per l'addestramento, 624 sono tiri a sinistra o a destra. Le 717–762 sono tenute da parte come test.
 - **Risultato:** sul totale nessun modello batte con sicurezza la baseline più semplice, cioè prevedere la direzione dal solo piede del tiratore. Il fine-tuning arriva al 57,0% contro 56,0%.
 - **Pista aperta:** nelle inquadrature diagonali il fine-tuning batte il piede (63,2% contro 52,3%), nelle laterali è peggio (51,9% contro 60,4%). Le clip nuove sono troppo poche per confermarlo. Vedi "Analisi degli errori".
 - **Strade provate il 2026-12-21/22:** posa whole-body del tiratore e posizione e posa del portiere prima del contatto. Nessuna batte il piede: vedi "Posa whole-body del tiratore" e "Portiere prima del contatto".
+- **Controllo (2026-12-23):** lo stesso modello video impara il piede del tiratore (AUC 0,819): la pipeline funziona, l'informazione sul lato prima del contatto è debole. Misure in metri sul campo con la calibrazione della telecamera: il modello migliore finora, 57,5% e AUC 0,600, ma non batte il piede con sicurezza (vedi "Misure in metri sul campo").
 
 ## Obiettivo e regole di valutazione
 
@@ -229,6 +230,37 @@ Grandezze nel sistema del tiratore, divise per la larghezza della porta o l'alte
 - **Indizio debole e coerente:** posizione, spostamento e velocità del portiere verso un lato vanno nella stessa direzione (AUC tra 0,448 e 0,454, ciascuna da sola): il tiro tende ad andare dalla parte opposta. Effetto piccolo, esplorativo.
 - **Limiti:** posizioni misurate nell'immagine, non in metri sul campo; il portiere è spesso alto 30–60 pixel, quindi la sua posa è approssimativa.
 - **Passo possibile:** misurare in metri sul terreno con la geometria della scena (porta larga 7,32 m, dischetto a 11 m; `cv2.findHomography` o calibrazione del campo come in SoccerNet).
+
+### Controllo: il modello video sa leggere il corpo? (2026-12-23)
+Stessa cross-validation del 2026-12-20 (fine-tuning di MViTv2-S, stessi ritagli e gruppi, clip 717–762 escluse), ma con il piede del tiratore come risposta (`--label foot`): un dettaglio del corpo che nei ritagli c'è di sicuro. 702 clip, 78% destri.
+
+- **Risultato:** accuratezza 82,5% (la classe più frequente fa 78%), AUC 0,819; diagonali 0,855, laterali 0,851. La loss di test scende da 0,60 a 0,43 durante l'addestramento, mentre con il lato del tiro saliva.
+- **Conclusione:** il procedimento sa imparare un dettaglio del corpo dai ritagli. Se il lato del tiro non si impara, il limite è nell'informazione presente prima del contatto in queste riprese, non nella pipeline.
+- **Da sapere:** nelle 31 frontali l'AUC è 0,139, cioè quasi sempre al contrario: il modello usa un indizio legato all'inquadratura (la gamba dal lato della telecamera), non il piede in sé. È un motivo in più per misurare in metri sul campo.
+- **Controllo sulle pose:** la velocità della rincorsa misurata dalla posa un secondo prima del calcio distingue "fast" da "slow" annotati con AUC 0,779 (diagonali 0,825, laterali 0,706): le pose misurano cose vere.
+
+### Calibrazione del campo (prova del 2026-12-23)
+- **Strumento:** No Bells Just Whistles (CVPRW 2024, github.com/mguti97/No-Bells-Just-Whistles), pesi "single view" allenati su SoccerNet. Riconosce punti e linee del campo e calcola la telecamera, quindi la trasformazione dall'immagine al terreno in metri.
+- **Prova su 20 fotogrammi del contatto:** campo ricostruito bene in 7 diagonali su 8 (fallisce una ripresa ravvicinata), 8 laterali su 8, 0 frontali su 4. Circa 6,5 secondi a fotogramma sulla CPU del Mac: il calcolo su tutte le clip va su GPU (Modal).
+- **Licenza:** il codice è GPL v2, il progetto MIT. Non va copiato nel repository: si scarica a parte (sul Mac in una cartella esterna, su Modal dentro l'immagine) e il nostro codice lo richiama.
+- **Frontali:** escluse per ora (circa il 5% delle clip). Da migliorare in seguito: le riprese frontali sono sempre più usate.
+- **Scopo:** posizioni in metri di tiratore, pallone e portiere, uguali in ogni inquadratura: lunghezza e angolo della rincorsa, piede d'appoggio rispetto al dischetto, spostamento del portiere dal centro della porta.
+
+### Misure in metri sul campo (2026-12-23)
+Calibrazione su GPU (Modal, `scripts/pose/run_pitch_modal.py`) di 704 clip diagonali e laterali, ogni 5 fotogrammi negli ultimi 3 secondi; misure con `scripts/diagnostics/probe_pitch.py` sulle stesse 586 clip e gli stessi fold della cross-validation video. Intervalli al 95% ricampionando le partite.
+
+- **Qualità della calibrazione:** calibrate 508 clip su 586; in 483 il pallone fermo cade entro 1,5 m dal dischetto (mediana 28 cm): solo queste hanno le misure, le altre restano con il piede. La sinistra del tiratore risulta dalla stessa parte del campo in 94% di 144 clip, a conferma della regola sull'inquadratura.
+- **Misure:** lunghezza della rincorsa nella finestra, posizione laterale di partenza, angolo e velocità di arrivo, frenata finale; piede d'appoggio rispetto al pallone; portiere rispetto al centro della porta, distanza dalla linea, spostamento nell'ultimo secondo. Valori realistici (rincorsa mediana 4,9 m nella finestra, arrivo a circa 30° e 3,8 m/s).
+
+| Modello | Accuratezza | Meno il piede | AUC | Diagonali / laterali |
+|---|---|---|---|---|
+| Solo piede | 56,0% | — | 0,534 | — |
+| Piede + tiratore in metri | 57,5% (53,7–61,7) | +1,5 (−0,4 / +3,6) | 0,600 (0,558–0,637) | 0,579 / 0,612 |
+| Piede + tiratore + portiere in metri | 57,5% (53,1–61,0) | +1,5 (−1,2 / +3,9) | 0,603 (0,557–0,640) | 0,579 / 0,620 |
+
+- **Conclusione:** il miglior risultato finora e il primo che funziona allo stesso modo nelle due inquadrature, ma non batte il piede con sicurezza e resta lontano dal 65%.
+- **Errore trovato e corretto:** il modello di posa scambia caviglia sinistra e destra nel 54% delle clip (74% nelle diagonali, 34% nelle laterali). Nella prima versione il piede d'appoggio era preso per etichetta e sembrava la grandezza migliore (AUC 0,593); preso come la caviglia più lontana dal pallone al contatto scende a 0,538. Lo stesso scambio rende inaffidabili le grandezze di `probe_wholebody.py` che distinguono la gamba d'appoggio da quella che calcia.
+- **Grandezze più informative (da sole, esplorativo):** frenata finale (AUC 0,442), velocità di arrivo (0,453), posizione del portiere (0,454): chi arriva più veloce e frena meno tende a tirare sul lato naturale.
 
 ## Strade chiuse
 

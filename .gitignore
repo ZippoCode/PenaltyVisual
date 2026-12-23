@@ -219,6 +219,8 @@ __marimo__/
 # Data and training files
 checkpoints/
 /data/
+# Third-party code downloaded separately (e.g. field calibration, GPL v2): never committed
+/external/
 logs/
 runs/
 output/

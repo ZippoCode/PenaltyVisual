@@ -203,6 +203,15 @@ modal run --detach scripts/pose/run_keeper_modal.py::extract
 modal run --detach scripts/pose/run_keeper_modal.py::pose
 ```
 
+To put the penalty on the pitch in metres, the broadcast camera is calibrated with [No Bells Just Whistles](https://github.com/mguti97/No-Bells-Just-Whistles) (GPL v2, not included here: clone it into `external/nbjw` and its weights into `external/nbjw_weights`, as set in the `pitch` section of the config). Diagonal and lateral views only; on the whole dataset it runs on a Modal GPU:
+
+```bash
+python scripts/pose/extract_pitch.py --clips penalty_012      # a few clips, run from external/nbjw
+modal run --detach scripts/pose/run_pitch_modal.py::extract
+python scripts/diagnostics/probe_pitch.py --check_hand        # which way of the pitch is the kicker's left
+python scripts/diagnostics/probe_pitch.py --name pitch_v1 --hand -1 --folds_from output/finetune/my_run/predictions.csv
+```
+
 Then, to measure the kicker's body (and the goalkeeper, when found) in the kicker's own frame (run-up direction, their left) and score a logistic regression next to the kicking foot, on the same clips and folds as a fine-tuning run:
 
 ```bash

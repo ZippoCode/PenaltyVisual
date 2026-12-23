@@ -20,6 +20,9 @@ class PathConfig:
     wholebody_keypoints_dir: Path
     keeper_boxes_dir: Path
     keeper_keypoints_dir: Path
+    pitch_calibration_dir: Path
+    calibration_repo_dir: Path
+    calibration_weights_dir: Path
     model_inputs_dir: Path
     long_videos_dir: Path
     new_clips_dir: Path
