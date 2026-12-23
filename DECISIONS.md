@@ -159,6 +159,11 @@ passaggi intermedi, resta nella cronologia git: `git show 790fcda:DECISIONS.md`.
 - **Motivazione:** le clip sono riprese televisive e non si possono ripubblicare.
 - **Conseguenza:** la cronologia git è stata riscritta. Le copie clonate prima del 2026-12-14 vanno riallineate con `git fetch`, `git reset --hard origin/main` e `pip install -e .`, e da lì non si deve fare push.
 
+### GIF ridisegnate, senza fotogrammi TV (2026-12-23)
+- **Decisione:** nel README tre GIF di `scripts/diagnostics/render_schematic.py`: tiratore, portiere e campo ridisegnati da pose e calibrazione, stop al contatto con la previsione, poi il lato annotato. Due giuste e una sbagliata (clip 585, 173, 590), scelte perché si leggono bene, con il 57,5% complessivo scritto accanto. Dopo il contatto i giocatori continuano il movimento misurato: sono pose estratte solo per il disegno, in `output/schematic/after_contact/`, e il modello non le vede. Il volo del pallone non è misurato, e la didascalia lo dice.
+- **Alternative scartate:** partite in chiaro (gratis da vedere, non da ripubblicare); video liberi su Wikimedia Commons (riprese dagli spalti, tiratore piccolo; il migliore è la finale di Coppa di Russia 2026, CC BY 4.0); Mixkit (solo dettagli di gambe e pallone).
+- **Da sapere:** ogni GIF va confrontata a occhio con la clip vera. In 20 clip su 734 (2,7%, stima automatica) il riquadro del portiere salta all'ultimo fotogramma prima del contatto, segno di una persona sbagliata: verificato a vista nella 559 e nella 470.
+
 ### README (2026-12-11)
 - **Decisione:** "Results" riporta solo numeri misurati in questo repository; quelli del paper stanno in una sezione separata, con citazione.
 

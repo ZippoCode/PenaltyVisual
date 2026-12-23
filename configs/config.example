@@ -36,6 +36,7 @@ paths:
   checkpoints_dir: checkpoints/classifier
   finetune_dir: output/finetune
   prediction_videos_dir: output/prediction_videos        # render_predictions.py, private: TV footage
+  schematic_dir: output/schematic                       # render_schematic.py: redrawn penalties, no footage
   mvit_inputs_dir: diagnostics/mvit_inputs
   keypoints_probe_dir: diagnostics/keypoints_probe
   wholebody_probe_dir: diagnostics/wholebody_probe     # probe_wholebody.py

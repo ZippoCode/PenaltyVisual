@@ -32,6 +32,7 @@ class PathConfig:
     checkpoints_dir: Path
     finetune_dir: Path
     prediction_videos_dir: Path
+    schematic_dir: Path
     mvit_inputs_dir: Path
     keypoints_probe_dir: Path
     wholebody_probe_dir: Path

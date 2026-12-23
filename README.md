@@ -2,9 +2,9 @@
 
 > Predicting soccer penalty kick direction from pre-kick player movements using Human Action Recognition embeddings and deep learning.
 
-![Animation of one penalty rebuilt from the detections: the kicker's box runs up to the ball, which then leaves the penalty spot](docs/assets/penalty-replay.svg)
+![A penalty redrawn from the measured poses: the run-up, the stop at the contact with the prediction "left 63%", then the shot to the left](docs/assets/penalty-left-correct.gif)
 
-*One penalty in 4x slow motion, drawn only from the YOLO11 detections. The clips are TV broadcasts, so no video frames are published here. The kick estimate shown (ball flight extended back to the spot) is described on the project page and is not part of this repository yet: the code here uses the minimum ball–kicker distance.*
+*One penalty, redrawn from what the pipeline measures in the broadcast: kicker, goalkeeper and pitch. It pauses at the foot-ball contact, where the model makes its prediction: what follows is only drawn, the model never sees it. The clips are TV broadcasts, so no video frames are published here; clothes and colours are invented.*
 
 Project page: [PenaltyVisual: Penalty Direction Prediction from Kicker Motion](https://salvatoreprochilo.com/projects/penaltyvisual/)
 
@@ -12,26 +12,37 @@ Project page: [PenaltyVisual: Penalty Direction Prediction from Kicker Motion](h
 
 ## What it does
 
-Given a video clip of a penalty kick, the system predicts whether the shot will go **left**, **center** or **right** (from the kicker's point of view) — using only the kicker's body movements during the run-up, before the ball is ever touched.
+Given a video clip of a penalty kick, the system predicts whether the shot will go **left** or **right** (from the kicker's point of view), using only what is visible up to the foot-ball contact: the kicker's run-up and body, and the goalkeeper. Shots to the centre are annotated but left out of the current results.
 
 ---
 
 ## Results
 
-**Status: work in progress. The current model does not beat a majority-class baseline.**
+**Before the contact, no model reliably beats a one-line rule: "right-footers shoot left, left-footers shoot right".**
 
-- Dataset used for these numbers: 383 manually annotated penalty clips (382 usable), 3 classes (left / center / right). The dataset has since grown to 657 clips (see Next steps); the model has not been retrained on it yet.
-- Protocol: single stratified split, 70 / 15 / 15 (267 train, 57 val, 58 test).
+| Input | Accuracy (95% interval) | Difference from the foot rule | AUC |
+|---|---|---|---|
+| Most frequent side | 51.7% | | |
+| Kicking foot only | 56.0% | | |
+| Video of the kicker (MViTv2-S, fine-tuned) | 57.0% (52.8 to 61.2) | +1.0 (-3.5 to +6.7) | 0.602 |
+| Kicker's pose | 53.8% (49.6 to 58.4) | -2.2 (-6.8 to +2.2) | 0.543 |
+| Foot + goalkeeper | 54.3% (50.6 to 58.3) | -1.7 (-5.3 to +1.0) | 0.553 |
+| Foot + kicker, in metres on the pitch | 57.5% (53.7 to 61.7) | +1.5 (-0.4 to +3.6) | 0.600 |
+| **Foot + kicker + goalkeeper, in metres on the pitch** | **57.5% (53.1 to 61.0)** | **+1.5 (-1.2 to +3.9)** | **0.603** |
 
-| Setup | Test accuracy | F1 (macro) |
-|---|---|---|
-| Majority class ("always right") | ~45% | – |
-| Full-frame embeddings | 43.1% | 40.3% |
-| Kicker-centred crop embeddings | 43.1% | 30.3% |
+- **Protocol:** 5-fold cross-validation on the same left/right clips for every row. Clips of the same match or kicker always stay in the same fold, and the intervals resample whole matches.
+- **Is the pipeline able to learn?** Yes: the same video model, on the same crops, recognises the kicking foot with an AUC of 0.82. The side of the shot leaves much weaker traces before the contact.
+- **Limits:** broadcast footage, with a kicker about 100 pixels tall; the camera calibration does not work on frontal views yet.
 
-**Limitations.** The dataset is small and the test set has only 58 clips, so these numbers are noisy; the result is at chance level.
+### Examples
 
-**Next steps.** Finish cleaning the extended dataset (657 clips), regenerate the embeddings and retrain, evaluate with 10-fold cross-validation against simple baselines, and analyse errors per class.
+Predictions of the last model in the table, each made without that clip in training. They were chosen because they are easy to read, one of them wrong on purpose: over all the clips the model is right 57.5% of the time.
+
+| Correct | Wrong |
+|---|---|
+| ![Prediction right 70%, shot to the right](docs/assets/penalty-right-correct.gif) | ![Prediction left 60%, shot to the right](docs/assets/penalty-wrong.gif) |
+
+The path of the ball is not measured: it goes straight to the side and height annotated by hand.
 
 ---
 
@@ -217,6 +228,13 @@ Then, to measure the kicker's body (and the goalkeeper, when found) in the kicke
 ```bash
 python scripts/diagnostics/probe_wholebody.py --name pose_v1 --folds_from output/finetune/my_run/predictions.csv
 python scripts/diagnostics/error_analysis.py --run pose_v1 --predictions diagnostics/wholebody_probe/pose_v1/foot_pose/predictions.csv
+```
+
+To redraw a penalty with its prediction as a GIF, without showing any footage (it needs the poses, the goalkeeper and the calibration of the clip):
+
+```bash
+python scripts/diagnostics/render_schematic.py --predictions diagnostics/wholebody_probe/pitch_v1/pitch_keeper/predictions.csv --list
+python scripts/diagnostics/render_schematic.py --predictions diagnostics/wholebody_probe/pitch_v1/pitch_keeper/predictions.csv --clips penalty_012
 ```
 
 The same training also runs on rented GPUs, one per fold at the same time, through [Modal](https://modal.com). It needs a Modal account and its client (`pip install -r requirements-dev.txt`); GPU, time limit and volume name are in the `modal` section of the config.
