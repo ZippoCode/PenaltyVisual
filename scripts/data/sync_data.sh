@@ -15,6 +15,8 @@
 # (see .env.example):
 #   SYNC_REMOTE        rclone remote and base path, e.g. b2:my-bucket
 #   SYNC_FOLDERS       folders to copy, from the repo root, separated by spaces
+#   SYNC_EXCLUDE       optional, paths inside those folders that are never copied nor
+#                      deleted, separated by spaces, e.g. data/videos
 #   RCLONE_CONFIG_*    rclone remote definition, e.g. RCLONE_CONFIG_B2_KEY
 #   RCLONE             rclone binary (default: rclone on PATH, then ~/bin/rclone)
 
@@ -24,7 +26,7 @@ SCRIPT="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 REPO_ROOT="$(cd "$(dirname "$SCRIPT")/../.." && pwd)"
 
 usage() {
-    sed -n '2,18p' "$SCRIPT" | sed 's/^# \{0,1\}//'
+    sed -n '2,21p' "$SCRIPT" | sed 's/^# \{0,1\}//'
     exit 1
 }
 
@@ -37,7 +39,7 @@ if [ -f "$REPO_ROOT/.env" ]; then
         esac
         name="${line%%=*}"
         case "$name" in
-            SYNC_REMOTE|SYNC_FOLDERS|RCLONE|RCLONE_CONFIG_*) ;;
+            SYNC_REMOTE|SYNC_FOLDERS|SYNC_EXCLUDE|RCLONE|RCLONE_CONFIG_*) ;;
             *) continue ;;
         esac
         value="${line#*=}"
@@ -82,7 +84,17 @@ case "$DIRECTION" in
     *) usage ;;
 esac
 
-EXCLUDES=(--exclude "__pycache__/**" --exclude ".DS_Store")
+set_excludes() {
+    # $1: folder. The rclone filters are relative to the folder being copied.
+    local path
+    EXCLUDES=(--exclude "__pycache__/**" --exclude ".DS_Store")
+    for path in ${SYNC_EXCLUDE:-}; do
+        path="${path%/}"
+        case "$path" in
+            "$1"/*) EXCLUDES+=(--exclude "/${path#"$1"/}/**") ;;
+        esac
+    done
+}
 
 # Run from the repository root so folder names resolve the same everywhere.
 cd "$REPO_ROOT"
@@ -131,6 +143,7 @@ echo "Comparing with $REMOTE ..."
 CHANGED=""
 for folder in $FOLDERS; do
     set_paths "$folder"
+    set_excludes "$folder"
     changes="$WORK_DIR/$folder"
 
     # A missing or empty source must never empty the destination.
@@ -180,6 +193,7 @@ esac
 BACKUP_DIR="$REPO_ROOT/sync_backup/$(date +%Y%m%d_%H%M%S)"
 for folder in $CHANGED; do
     set_paths "$folder"
+    set_excludes "$folder"
     SYNC_FLAGS=(--checksum --transfers 8 --progress)
     [ "$DIRECTION" = "push" ] || SYNC_FLAGS+=(--backup-dir "$BACKUP_DIR/$folder")
     echo "--- $src -> $dst"

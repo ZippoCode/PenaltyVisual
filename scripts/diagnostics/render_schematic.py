@@ -4,7 +4,7 @@ The kicker, the goalkeeper and the pitch are where they were measured in the cli
 invented. The view is the one of the camera at the contact, kept still: the camera movement is removed with the
 pitch calibration. The run-up is played in slow motion and stops at the contact for the prediction, made without
 seeing that clip in training. Then the players go on, and the ball goes to the annotated side: its path is not
-measured, it is a straight line to the annotated side and height.
+measured, it is a straight line to the annotated side, always at the same height.
 
 The movement after the contact is only drawn: the model never sees it. It is measured here, the first time a clip
 is drawn, and kept in ``paths.schematic_dir/after_contact``, away from the data used by the models.
@@ -338,11 +338,11 @@ def ease(value: float) -> float:
 
 
 def animate(canvas: Canvas, prediction: pd.Series, slow: int) -> List[np.ndarray]:
-    left, side, height = prediction['p_left'], prediction['label'], prediction['height']
+    left, side = prediction['p_left'], prediction['label']
     predicted, confidence = ('left', left) if left >= 0.5 else ('right', 1 - left)
     correct, margin = predicted == side, 0.035 * canvas.width
     start, radius = canvas.ball_on_spot()
-    target = canvas.goal_point({'left': 0.14, 'right': 0.86}[side], {'low': 0.12, 'mid': 0.48, 'high': 0.82}[height])
+    target = canvas.goal_point({'left': 0.14, 'right': 0.86}[side], 0.48)
     end_radius = radius * np.linalg.norm(canvas.goal_point(0, 0) - canvas.goal_point(0, 1)) / BAR * 0.12 / radius
     contact, last, frames = canvas.scene.contact, len(canvas.scene.kicker) - 1, []
 
@@ -418,9 +418,9 @@ def main() -> None:
             except (FileNotFoundError, ValueError):
                 continue
             size = np.linalg.norm(scene.kicker[-1, 5:7].mean(axis=0) - scene.kicker[-1, 15:17].mean(axis=0))
-            rows.append((row.clip, row.camera_angle, row.foot, row.label, row.height, row.saved,
+            rows.append((row.clip, row.camera_angle, row.foot, row.label, row.saved,
                          round(row.p_left, 2), (row.p_left >= 0.5) == (row.label == 'left'), round(size)))
-        names = ['clip', 'camera', 'foot', 'side', 'height', 'result', 'p_left', 'correct', 'pixels']
+        names = ['clip', 'camera', 'foot', 'side', 'result', 'p_left', 'correct', 'pixels']
         print(pd.DataFrame(rows, columns=names).sort_values('pixels', ascending=False).head(40).to_string(index=False))
         return
 

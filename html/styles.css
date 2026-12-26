@@ -257,48 +257,6 @@ video {
     border-color: #4CAF50;
 }
 
-.grid-selector {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 5px;
-    margin-top: 5px;
-}
-
-.grid-cell {
-    aspect-ratio: 1.5;
-    background: #333;
-    border: 2px solid #444;
-    border-radius: 4px;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    font-size: 11px;
-    font-weight: 600;
-    color: #fff;
-    transition: all 0.2s;
-    padding: 4px;
-}
-
-.grid-cell .arrow {
-    font-size: 14px;
-}
-
-.grid-cell .label {
-    font-size: 10px;
-    color: #fff;
-}
-
-.grid-cell:hover {
-    background: #444;
-}
-
-.grid-cell.active {
-    background: #4CAF50;
-    border-color: #4CAF50;
-}
-
 .summary {
     background: #1a1a1a;
     padding: 10px;

@@ -138,6 +138,17 @@ keeper:
   region_width: 960                                       # the goal region is enlarged to this width
   pose_margin: 0.2                                        # the goalkeeper box is enlarged by this for the pose
 
+# Second check of the clips found by scripts/data/extract_penalties.py: a clip that fails one is discarded
+verify:
+  frames_before: 28                                       # frames needed before the kick: up to 4 of embedding.runup_frames are padded
+  frames_after: 15                                        # frames needed after the kick
+  kick_tolerance: 8                                       # frames between the kick of the first search and of this one
+  kick_agreement: 3                                       # frames between the kicks at the two resolutions, if no flight is seen
+  min_scene_similarity: 0.6                               # correlation between frames 0.4 s apart: lower is a cut or a fade
+  min_kicker_seen: 0.8                                    # share of the run-up in which the kicker is found
+  min_keeper_frames: 2                                    # frames with the goalkeeper between the posts, out of 3
+  max_keeper_to_kicker: 1.6                               # height of the goalkeeper over the kicker: higher is a view from the net
+
 # Camera calibration on the pitch (scripts/pose/extract_pitch.py)
 pitch:
   repository: https://github.com/mguti97/No-Bells-Just-Whistles.git

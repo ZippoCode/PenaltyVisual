@@ -9,28 +9,35 @@ no audio), numbered after the last clip already in use. The dataset itself is ne
 Videos already searched and clips already written are skipped, so the same command can be
 repeated whenever new videos are added.
 
-``run`` does two steps, also available on their own to check the result in between:
+``run`` does three steps, also available on their own:
 
 1. ``find`` writes ``candidates.csv`` (one row per possible penalty) and ``previews/``
    (one sheet per video, one strip per candidate). ``keep`` is ``no`` for likely replays.
-2. ``cut`` writes the candidates with ``keep`` equal to ``yes``. Before this step ``keep``,
-   ``start`` and ``end`` (seconds in the source video) can be corrected by hand.
+2. ``verify`` looks again, slowly, at every candidate left: ball at rest and then kicked, enough frames around
+   the kick, no camera cut, goal and goalkeeper in the picture (``PenaltyVerifier``, section ``verify`` of the
+   config), and not the same footage of a clip already in use. A candidate that fails, or is in doubt, is
+   discarded: ``keep`` becomes ``no`` and ``note`` says why. It is better to lose a penalty than to keep a wrong clip.
+   A candidate marked as the replay of a later one is checked too, if the later one is discarded.
+3. ``cut`` writes the candidates accepted by ``verify``.
 
 How a penalty is found: the video is split at the camera cuts and only the shots with enough
 grass and few people on it are kept. Two signs are then needed: somebody sprints (run-up of the
 kicker or dive of the goalkeeper) and the ball, found with the project YOLO weights, leaves its
 resting spot next to the kicker (``BallDepartureAnalyzer``). If the ball is never seen at rest
 the sprint alone is used, and ``note`` says so. When many candidates of a video share the same
-view, as in a shoot-out, the ones with another view, or right after another penalty, are marked as replays.
+view, as in a shoot-out, the ones with another view are marked as replays. So are the ones close to another
+penalty with the same shirt: in a shoot-out the teams alternate, so another shirt means another penalty.
 
 Limits: it is made for shoot-outs. Penalties taken during a match, with the other players
 around the box, are skipped with the default ``--max_people``. In compilations, where every
-penalty has its own view, replays are not recognised.
+penalty has its own view, a replay is recognised only by the shirt and the time.
 """
 import argparse
 import re
 import shutil
 import subprocess
+import tempfile
+from functools import partial
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -38,14 +45,22 @@ import cv2
 import numpy as np
 import pandas as pd
 import torch
+import yaml
 from ultralytics import YOLO
+from ultralytics.utils import nms
 
 from penalty_visual.analysis.ball_departure_analyzer import BallDepartureAnalyzer
 from penalty_visual.analysis.camera_motion import estimate_camera_motion
+from penalty_visual.analysis.duplicate_clips import find_duplicates
+from penalty_visual.analysis.penalty_verifier import PenaltyVerifier
 from penalty_visual.config.config import Config, add_config_option
+from penalty_visual.detection.keeper_finder import KeeperFinder
 from penalty_visual.processing.shots import (BANNER_ROWS, CLIP_FPS, CLIP_HEIGHT, CLIP_WIDTH, THUMB_HEIGHT, THUMB_WIDTH, Shot,
                                              fit_filter, format_problem, is_grass, read_frames, split_into_shots)
 from penalty_visual.utils import logger
+
+# When a batch is slow, as on a computer that goes to sleep, ultralytics drops its detections with only a warning.
+nms.non_max_suppression = partial(nms.non_max_suppression, max_time_img=3600)
 
 VIDEO_SUFFIXES = {'.mp4', '.mov', '.mkv', '.webm', '.avi'}
 
@@ -61,7 +76,12 @@ WINDOW, WINDOW_STEP = 12, 6
 # They are also read in overlapping parts (seconds), to limit the memory.
 PART, PART_OVERLAP = 30, 8
 SAME_KICK = 2.0  # kicks closer than this (seconds) are the same one
-REPLAY_DELAY = 14.5  # in a shoot-out nobody kicks again within this time (seconds)
+# In a shoot-out nobody kicks again within these times (seconds). Edited videos cut the waits between two penalties.
+SAME_SHIRT_DELAY = 18
+OTHER_SHIRT_DELAY = 8
+UNKNOWN_SHIRT_DELAY = 14.5
+CLOSER_CAMERA = 1.5  # a kicker this many times taller than usual is seen from another camera
+SAME_SHIRT = 40  # largest CIELAB distance between two shirts of the same team
 # Seconds around the ball departure in which somebody must sprint.
 SPRINT_BEFORE, SPRINT_AFTER = 1.5, 1.0
 SLOW_RUN_UP = 0.6  # share of the minimum speed that is enough when the ball is clearly seen in flight
@@ -72,7 +92,8 @@ SAME_VIEW = 0.5  # minimum correlation between two thumbnails of the same camera
 MIN_SAME_VIEW = 5  # a main camera is recognised from at least these candidates...
 MIN_SAME_VIEW_SHARE = 0.4  # ...and this share of the candidates of the video
 
-CANDIDATE_COLUMNS = ['candidate', 'source_video', 'kick', 'start', 'end', 'keep', 'note']
+TOO_CLOSE = 'too close to another penalty: replay?'
+CANDIDATE_COLUMNS = ['candidate', 'source_video', 'kick', 'start', 'end', 'keep', 'note', 'verified', 'close_to']
 CLIP_COLUMNS = ['video_file', 'candidate', 'source_video', 'start', 'end']
 
 
@@ -155,6 +176,26 @@ def detect_ball_and_kicker(model: YOLO, classes, frames: np.ndarray, size: int, 
     return found[classes.ball], found[classes.kicker]
 
 
+def describe_kicker(frames: np.ndarray, kickers: list, kick: int) -> dict:
+    """Median CIELAB colour of the shirt and height of the kicker in the second before the kick, None if not found."""
+    colours, heights = [], []
+    for frame in range(max(0, kick - CLIP_FPS), min(kick + 1, len(frames))):
+        for kicker in kickers[frame]['detections']:
+            x1, y1, x2, y2 = kicker['bbox']
+            width, height = x2 - x1, y2 - y1
+            shirt = frames[frame][int(y1 + 0.22 * height):int(y1 + 0.42 * height),
+                                  int(x1 + 0.35 * width):int(x1 + 0.65 * width)]
+            if shirt.size:
+                lab = cv2.cvtColor(shirt.astype(np.float32) / 255, cv2.COLOR_BGR2LAB)
+                pixels = lab.reshape(-1, 3)
+                chroma = np.hypot(pixels[:, 1], pixels[:, 2])
+                colours.append(np.median(pixels[chroma >= np.median(chroma)], axis=0))  # leaves out a white number
+                heights.append(height)
+    if not colours:
+        return {'shirt': None, 'height': None}
+    return {'shirt': np.median(colours, axis=0), 'height': float(np.median(heights))}
+
+
 def find_ball_kicks(model: YOLO, classes, frames: np.ndarray, speed: np.ndarray,
                     args: argparse.Namespace) -> Tuple[List[dict], bool]:
     """Frames in which the ball leaves its spot while somebody sprints, and whether it was ever seen at rest."""
@@ -179,14 +220,16 @@ def find_ball_kicks(model: YOLO, classes, frames: np.ndarray, speed: np.ndarray,
             fastest = speed[first:last + 1].max(initial=0)
             clear = departure.flight_seen and size == BALL_SIZES[0]  # false balls are rarer at the training resolution
             if fastest >= args.min_speed * (SLOW_RUN_UP if clear else 1):
-                kicks.append({'frame': kick, 'speed': fastest, 'rough': False})
+                kicks.append({'frame': kick, 'speed': fastest, 'rough': False,
+                              **describe_kicker(frames, kickers, kick)})
             elif not departure.flight_seen:
                 # The penalty mark may be taken for the ball after the kick: go back to the sprint.
                 first = max(0, kick - round(LOST_BALL * CLIP_FPS)) // DETECTION_STEP
                 before = speed[first:kick // DETECTION_STEP]
                 if before.max(initial=0) >= args.min_speed:
-                    kicks.append({'frame': (first + int(before.argmax())) * DETECTION_STEP, 'speed': before.max(),
-                                  'rough': True})
+                    sprint = (first + int(before.argmax())) * DETECTION_STEP
+                    kicks.append({'frame': sprint, 'speed': before.max(), 'rough': True,
+                                  **describe_kicker(frames, kickers, sprint)})
     separate = []
     for kick in sorted(kicks, key=lambda item: item['frame']):
         if not separate or kick['frame'] - separate[-1]['frame'] > SAME_KICK * CLIP_FPS:
@@ -223,16 +266,27 @@ def make_strip(video: Path, row: dict, columns: int = 10, width: int = 256) -> n
     return np.vstack([title, np.hstack(cells)])
 
 
+def shortest_delay(first: Optional[np.ndarray], second: Optional[np.ndarray]) -> float:
+    """Seconds that must pass between two penalties kicked with these shirts."""
+    if first is None or second is None:
+        return UNKNOWN_SHIRT_DELAY
+    return SAME_SHIRT_DELAY if np.linalg.norm(first - second) < SAME_SHIRT else OTHER_SHIRT_DELAY
+
+
+def too_close(first: dict, second: dict) -> bool:
+    return abs(first['kick'] - second['kick']) < shortest_delay(first['shirt'], second['shirt'])
+
+
 def mark_replays(video: Path, rows: List[dict]) -> None:
-    """Set ``keep`` to ``no`` for the candidates that do not share the main camera view, if there is one."""
-    if len(rows) < MIN_SAME_VIEW:
+    """Set ``keep`` to ``no`` for the replays: another camera view, or another shot of the same penalty."""
+    if not rows:
         return
     views = []
     for row in rows:
         thumb = read_frames(video, THUMB_WIDTH, THUMB_HEIGHT, max(row['start'], row['kick'] - 1), 1,
                             stretch=True)[0][:-BANNER_ROWS]
         views.append(cv2.cvtColor(thumb, cv2.COLOR_BGR2GRAY).ravel().astype(float))
-    similar = np.corrcoef(views) > SAME_VIEW
+    similar = np.atleast_2d(np.corrcoef(views)) > SAME_VIEW
     main = np.zeros(len(rows), bool)
     for i in range(len(rows)):
         group = similar[i]
@@ -243,17 +297,30 @@ def mark_replays(video: Path, rows: List[dict]) -> None:
             group = larger
         if group.sum() > main.sum():
             main = group
-    if main.sum() < max(MIN_SAME_VIEW, MIN_SAME_VIEW_SHARE * len(rows)):
-        return
-    # Replays are slower: of the candidates too close in time, the one with the fastest sprint is kept.
+    one_camera = main.sum() >= max(MIN_SAME_VIEW, MIN_SAME_VIEW_SHARE * len(rows))
+    if not one_camera:  # few penalties, or a compilation: only shirt and time tell the replays
+        main[:] = True
+    heights = [row['height'] for row, is_main in zip(rows, main) if is_main and row['height']]
+    usual = np.median(heights) if heights else 0
+
+    def priority(item: Tuple[dict, bool]) -> tuple:
+        """Of the candidates too close in time the first is kept: replays are closer and slower, rough kicks doubtful."""
+        row = item[0]
+        closer = bool(row['height']) and row['height'] > CLOSER_CAMERA * usual
+        return row['rough'], closer, -row['speed']
+
     penalties = []
-    for row, is_main in sorted(zip(rows, main), key=lambda item: -item[0]['speed']):
-        if not is_main:
+    for row, is_main in sorted(zip(rows, main), key=priority):
+        if not is_main or (one_camera and priority((row, is_main))[1]):
             row.update(keep='no', note='other camera view: replay?')
-        elif any(abs(row['kick'] - kick) < REPLAY_DELAY for kick in penalties):
-            row.update(keep='no', note='too close to another penalty: replay?')
+        elif any(too_close(row, other) for other in penalties):
+            row.update(keep='no', note=TOO_CLOSE)
         else:
-            penalties.append(row['kick'])
+            penalties.append(row)
+    for row in rows:
+        if row['note'] == TOO_CLOSE:
+            row['rivals'] = [i for i, other in enumerate(rows) if other is not row and other['keep'] == 'yes'
+                             and too_close(row, other)]
 
 
 def search_video(video: Path, people_model: YOLO, ball_model: YOLO, classes, args: argparse.Namespace) -> List[dict]:
@@ -283,7 +350,8 @@ def search_video(video: Path, people_model: YOLO, ball_model: YOLO, classes, arg
         if not kicks and (at_rest or step is None):
             logger.info(f'  {span}: skipped, the ball is not kicked')
             continue
-        for found in kicks or [{'frame': step * DETECTION_STEP, 'speed': speed[step], 'rough': True}]:
+        for found in kicks or [{'frame': step * DETECTION_STEP, 'speed': speed[step], 'rough': True,
+                                 'shirt': None, 'height': None}]:
             kick, rough = (shot.start + found['frame']) / CLIP_FPS, found['rough']
             if rows and abs(kick - rows[-1]['kick']) < SAME_KICK:
                 continue  # already found in the previous part
@@ -291,7 +359,8 @@ def search_video(video: Path, people_model: YOLO, ball_model: YOLO, classes, arg
             logger.info(f'  {span}: possible penalty, kick at {kick:.1f} s{" (rough)" if rough else ""}, '
                         f'speed {found["speed"]:.1f}')
             rows.append({'source_video': str(video), 'kick': round(kick, 2), 'start': round(start, 2),
-                         'end': round(end, 2), 'keep': 'yes', 'speed': float(found['speed']),
+                         'end': round(end, 2), 'keep': 'yes', 'speed': float(found['speed']), 'rough': rough,
+                         'shirt': found['shirt'], 'height': found['height'],
                          'note': 'ball not seen leaving: rough kick time' if rough else ''})
     mark_replays(video, rows)
     return rows
@@ -335,6 +404,7 @@ def find(args: argparse.Namespace) -> None:
         for number, row in enumerate(rows, start=first):
             row['candidate'] = number
             row['source_video'] = relative_path(video, args.settings.paths.project_root)
+            row['close_to'] = ' '.join(f'c{first + i}' for i in row.get('rivals', []))
         if rows:
             cv2.imwrite(str(previews / f'{video.stem.replace(" ", "_")}.jpg'),
                         np.vstack([make_strip(video, row) for row in rows]), [cv2.IMWRITE_JPEG_QUALITY, 88])
@@ -354,13 +424,82 @@ def cut_clip(video: Path, start: float, end: float, output: Path) -> None:
                     '-tag:v', 'avc1', '-movflags', '+faststart', str(output)], check=True)
 
 
+def find_wronged(table: pd.DataFrame, verified: pd.DataFrame) -> list:
+    """Candidates taken for the replay of another one that is now discarded.
+
+    Only if they come before it: a replay always follows its penalty, so a later one can still be a replay.
+    """
+    kicks = table.set_index('candidate')['kick'].astype(float)
+    kept = set(table.loc[table['keep'] == 'yes', 'candidate'])
+    wronged = []
+    for row in table[table['note'] == TOO_CLOSE].itertuples():
+        rivals = [int(name[1:]) for name in str(row.close_to).split()]
+        if set(rivals) & set(verified['candidate']) and not set(rivals) & kept and all(kicks[i] > row.kick for i in rivals):
+            wronged.append(row)
+    return wronged
+
+
+def verify(args: argparse.Namespace) -> None:
+    """Discard the candidates that do not pass the second check, or show the footage of a clip already in use."""
+    table_path = args.output_dir / 'candidates.csv'
+    table = read_table(table_path, CANDIDATE_COLUMNS).reindex(columns=CANDIDATE_COLUMNS, fill_value='')
+    written = read_table(args.output_dir / 'clips.csv', CLIP_COLUMNS)
+    waiting = table[(table['keep'] == 'yes') & (table['verified'] != 'yes') & ~table['candidate'].isin(written['candidate'])]
+    logger.info(f'{len(waiting)} candidates to verify')
+    if waiting.empty:
+        return
+    with open(args.config, encoding='utf-8') as file:
+        sections = yaml.safe_load(file)
+    yolo = args.settings.yolo
+    verifier = PenaltyVerifier(YOLO(str(yolo.weights)), yolo.classes,
+                               KeeperFinder(sections['keeper'], yolo.gap_filler_weights, args.device),
+                               sections['verify'], args.device)
+
+    def discard(index: int, reason: str) -> None:
+        table.loc[index, ['keep', 'note']] = 'no', reason
+        logger.info(f"candidate {table.loc[index, 'candidate']}: discarded, {reason}")
+
+    with tempfile.TemporaryDirectory(dir=args.output_dir) as folder:
+        accepted = {}
+
+        def check(row) -> None:
+            clip = Path(folder) / f'{row.candidate}.mp4'
+            cut_clip(args.settings.paths.project_root / row.source_video, row.start, row.end, clip)
+            verdict = verifier.verify(read_frames(clip, CLIP_WIDTH, CLIP_HEIGHT), round((row.kick - row.start) * CLIP_FPS),
+                                      [shot.start for shot in split_into_shots(clip)[1:]])
+            if verdict.reason:
+                discard(row.Index, verdict.reason)
+                return
+            table.loc[row.Index, 'kick'] = round(row.start + verdict.kick / CLIP_FPS, 2)
+            accepted[clip] = row.Index
+            table.loc[row.Index, ['keep', 'note']] = 'yes', ''
+            logger.info(f'candidate {row.candidate}: accepted')
+
+        for row in waiting.itertuples():
+            check(row)
+        for row in find_wronged(table, waiting):
+            logger.info(f'candidate {row.candidate}: checked again, the penalty close to it was discarded')
+            check(row)
+        in_use = sorted(args.clips_dir.glob('*.mp4')) + sorted((args.output_dir / 'clips').glob('*.mp4'))
+        clips = in_use + list(accepted)
+        logger.info(f'Searching duplicates in {len(clips)} clips')
+        for pair in find_duplicates(clips, first_new=len(in_use)) if accepted else []:
+            first, second = clips[pair.first], clips[pair.second]
+            if second in accepted and table.loc[accepted[second], 'keep'] == 'yes':
+                other = f"candidate {first.stem}" if first in accepted else first.name
+                discard(accepted[second], f'same footage as {other}')
+        table.loc[[index for index in accepted.values() if table.loc[index, 'keep'] == 'yes'], 'verified'] = 'yes'
+    table.to_csv(table_path, index=False)
+    logger.info(f"{sum(table.loc[index, 'verified'] == 'yes' for index in accepted.values())} candidates accepted")
+
+
 def cut(args: argparse.Namespace) -> None:
-    table = read_table(args.output_dir / 'candidates.csv', CANDIDATE_COLUMNS)
+    table = read_table(args.output_dir / 'candidates.csv', CANDIDATE_COLUMNS).reindex(columns=CANDIDATE_COLUMNS, fill_value='')
     written = read_table(args.output_dir / 'clips.csv', CLIP_COLUMNS)
     keep = table['keep'].astype(str).str.strip().str.lower()
     if not keep.isin(['yes', 'no']).all():
         raise SystemExit('The "keep" column must contain only "yes" or "no"')
-    rows = table[(keep == 'yes') & ~table['candidate'].isin(written['candidate'])]
+    rows = table[(keep == 'yes') & (table['verified'] == 'yes') & ~table['candidate'].isin(written['candidate'])]
     if (rows['end'] <= rows['start']).any():
         raise SystemExit('"end" must be greater than "start"')
     if rows.empty:
@@ -391,6 +530,7 @@ def cut(args: argparse.Namespace) -> None:
 
 def run(args: argparse.Namespace) -> None:
     find(args)
+    verify(args)
     cut(args)
 
 
@@ -404,6 +544,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     common = argparse.ArgumentParser(add_help=False)
     add_config_option(common)
+    common.add_argument('--device', default=default_device())
     common.add_argument('--output_dir', type=Path, help='default: paths.new_clips_dir in the config')
 
     finding = argparse.ArgumentParser(add_help=False)
@@ -411,14 +552,14 @@ def main() -> None:
                          help='videos or folders of videos (default: paths.long_videos_dir in the config)')
     finding.add_argument('--weights', type=Path, help='generic YOLO weights for the people, downloaded if missing '
                                                       '(default: yolo.people_weights in the config)')
-    finding.add_argument('--device', default=default_device())
     finding.add_argument('--before', type=float, default=2.5, help='seconds kept before the kick')
     finding.add_argument('--after', type=float, default=2.0, help='seconds kept after the kick')
     finding.add_argument('--min_grass', type=float, default=0.33, help='minimum share of the image covered by grass')
-    finding.add_argument('--min_shot', type=float, default=3.0, help='minimum length of a shot, in seconds')
+    finding.add_argument('--min_shot', type=float, default=2.5, help='minimum length of a shot, in seconds')
     finding.add_argument('--max_people', type=int, default=9, help='maximum number of people on the grass')
-    finding.add_argument('--max_size', type=float, default=0.2,
-                         help='maximum height of the people, as a share of the image height')
+    finding.add_argument('--max_size', type=float, default=0.35,
+                         help='maximum height of the people, as a share of the image height '
+                              '(about 0.1 from the main camera, 0.3 from behind the kicker)')
     finding.add_argument('--min_speed', type=float, default=1.0,
                          help='minimum speed of a sprint, in body heights per second')
 
@@ -428,8 +569,10 @@ def main() -> None:
     cutting.add_argument('--first_id', type=int, help='number of the first clip (default: after the last one)')
 
     commands = parser.add_subparsers(dest='command', required=True)
-    commands.add_parser('run', parents=[common, finding, cutting], help='find and cut').set_defaults(action=run)
+    commands.add_parser('run', parents=[common, finding, cutting], help='find, verify and cut').set_defaults(action=run)
     commands.add_parser('find', parents=[common, finding], help='list the possible penalties').set_defaults(action=find)
+    commands.add_parser('verify', parents=[common, cutting],
+                        help='discard the candidates that do not pass a second check').set_defaults(action=verify)
     commands.add_parser('cut', parents=[common, cutting], help='write the clips of the candidates').set_defaults(action=cut)
     args = parser.parse_args()
     for tool in ('ffmpeg', 'ffprobe'):
@@ -441,7 +584,7 @@ def main() -> None:
     if args.action in (run, find):
         args.videos = args.videos or [paths.long_videos_dir]
         args.weights = args.weights or Path(args.settings.yolo.people_weights)
-    if args.action in (run, cut):
+    if args.action in (run, verify, cut):
         args.clips_dir = args.clips_dir or paths.videos_dir
     args.action(args)
 

@@ -42,7 +42,6 @@
                         <option value="in_out">Result</option>
                         <option value="saved">Saved</option>
                         <option value="side">Side</option>
-                        <option value="height">Height</option>
                     </select>
                     <select id="filterValue" class="filter-select" style="margin-top: 4px; display: none;">
                         <option value="">Select value...</option>
@@ -138,35 +137,11 @@
                 </div>
 
                 <div class="form-group">
-                    <label>🎯 Position</label>
-                    <div class="grid-selector">
-                        <button class="grid-cell" data-pos="7" data-side="left" data-height="high">
-                            <span class="arrow">↖️</span><span class="label">L-High</span>
-                        </button>
-                        <button class="grid-cell" data-pos="8" data-side="center" data-height="high">
-                            <span class="arrow">⬆️</span><span class="label">C-High</span>
-                        </button>
-                        <button class="grid-cell" data-pos="9" data-side="right" data-height="high">
-                            <span class="arrow">↗️</span><span class="label">R-High</span>
-                        </button>
-                        <button class="grid-cell" data-pos="4" data-side="left" data-height="mid">
-                            <span class="arrow">⬅️</span><span class="label">L-Mid</span>
-                        </button>
-                        <button class="grid-cell" data-pos="5" data-side="center" data-height="mid">
-                            <span class="arrow">🎯</span><span class="label">C-Mid</span>
-                        </button>
-                        <button class="grid-cell" data-pos="6" data-side="right" data-height="mid">
-                            <span class="arrow">➡️</span><span class="label">R-Mid</span>
-                        </button>
-                        <button class="grid-cell" data-pos="1" data-side="left" data-height="low">
-                            <span class="arrow">↙️</span><span class="label">L-Low</span>
-                        </button>
-                        <button class="grid-cell" data-pos="2" data-side="center" data-height="low">
-                            <span class="arrow">⬇️</span><span class="label">C-Low</span>
-                        </button>
-                        <button class="grid-cell" data-pos="3" data-side="right" data-height="low">
-                            <span class="arrow">↘️</span><span class="label">R-Low</span>
-                        </button>
+                    <label>🎯 Side (kicker's point of view)</label>
+                    <div class="btn-group" data-field="side">
+                        <button class="btn-option" data-value="left"><span>⬅️</span><span>Left</span></button>
+                        <button class="btn-option" data-value="center"><span>⬆️</span><span>Center</span></button>
+                        <button class="btn-option" data-value="right"><span>➡️</span><span>Right</span></button>
                     </div>
                 </div>
 

@@ -31,7 +31,7 @@ from sklearn.metrics import roc_auc_score
 from penalty_visual.config.config import Config, add_config_option
 from penalty_visual.utils import logger
 
-SUBGROUP_COLUMNS = ('camera_angle', 'foot', 'player_visibility', 'fake', 'run_speed', 'height', 'saved')
+SUBGROUP_COLUMNS = ('camera_angle', 'foot', 'player_visibility', 'fake', 'run_speed', 'saved')
 CONFIDENCE_BINS = (0.5, 0.6, 0.7, 0.8, 1.0)
 MODEL_COLOR, FOOT_COLOR, TEXT, GRID = '#257de0', '#f47230', '#1f1f1f', '#d9d9d9'
 

@@ -13,8 +13,10 @@ const DEFAULT_FRAME_DURATION = 1 / 25;
 let frameDuration = DEFAULT_FRAME_DURATION;
 let frameTrackingToken = 0;
 
+const CSV_COLUMNS = ['video_file', 'foot', 'side', 'in_out', 'saved',
+    'camera_angle', 'player_visibility', 'run_speed', 'fake', 'contact_time'];
 const BASE_REQUIRED_FIELDS = ['camera_angle', 'player_visibility', 'foot', 'run_speed', 'fake',
-    'in_out', 'side', 'height'];  // contact_time is optional: it can be marked in a later pass
+    'in_out', 'side'];  // contact_time is optional: it can be marked in a later pass
 
 function requiredFields(data = currentData) {
     return data.in_out === 'in' ? [...BASE_REQUIRED_FIELDS, 'saved'] : BASE_REQUIRED_FIELDS;
@@ -66,11 +68,6 @@ function initializeEventListeners() {
             btn.addEventListener('click', () => handleButtonClick(group, btn, field));
         });
     });
-
-    // Grid cells
-    document.querySelectorAll('.grid-cell').forEach(cell => {
-        cell.addEventListener('click', () => handleGridCellClick(cell));
-    });
 }
 
 function handleFilterFieldChange(e) {
@@ -112,6 +109,17 @@ function handleFilterValueChange(e) {
     updateVideoList();
 }
 
+// Columns are read by name: their order does not matter and unknown ones are ignored.
+function parseCSV(text) {
+    const lines = text.replace(/^\uFEFF/, '').split('\n').map(line => line.trim()).filter(Boolean);
+    if (!lines.length) return [];
+    const header = lines[0].split(',');
+    return lines.slice(1).map(line => {
+        const parts = line.split(',');
+        return Object.fromEntries(CSV_COLUMNS.map(column => [column, parts[header.indexOf(column)] || '']));
+    });
+}
+
 async function handleCSVLoad(e) {
     const file = e.target.files[0];
     if (!file) return;
@@ -119,34 +127,8 @@ async function handleCSVLoad(e) {
     csvFileHandle = file;
 
     const text = await file.text();
-    const lines = text.split('\n');
-
-    annotations = [];
-    annotationMap = {};
-
-    for (let i = 1; i < lines.length; i++) {
-        const line = lines[i].trim();
-        if (!line) continue;
-
-        const parts = line.split(',');
-        if (parts.length >= 10) {
-            const annotation = {
-                video_file: parts[0],
-                foot: parts[1],
-                side: parts[2],
-                height: parts[3],
-                in_out: parts[4],
-                saved: parts[5],
-                camera_angle: parts[6],
-                player_visibility: parts[7],
-                run_speed: parts[8],
-                fake: parts[9],
-                contact_time: parts[10] || ''
-            };
-            annotations.push(annotation);
-            annotationMap[parts[0]] = annotation;
-        }
-    }
+    annotations = parseCSV(text);
+    annotationMap = Object.fromEntries(annotations.map(a => [a.video_file, a]));
 
     updateVideoList();
     // Fill the form of the video already on screen, without waiting for a click on it.
@@ -209,14 +191,6 @@ function handleButtonClick(group, btn, field) {
         }
     }
 
-    updateSummary();
-}
-
-function handleGridCellClick(cell) {
-    document.querySelectorAll('.grid-cell').forEach(c => c.classList.remove('active'));
-    cell.classList.add('active');
-    currentData.side = cell.dataset.side;
-    currentData.height = cell.dataset.height;
     updateSummary();
 }
 
@@ -312,16 +286,6 @@ function loadAnnotationForCurrentVideo() {
                     }
                 });
             }
-
-            if (field === 'side' || field === 'height') {
-                const side = existingAnnotation.side;
-                const height = existingAnnotation.height;
-                document.querySelectorAll('.grid-cell').forEach(cell => {
-                    if (cell.dataset.side === side && cell.dataset.height === height) {
-                        cell.classList.add('active');
-                    }
-                });
-            }
         });
 
         if (existingAnnotation.in_out === 'in') {
@@ -336,7 +300,6 @@ function loadAnnotationForCurrentVideo() {
 function resetForm() {
     currentData = { video_file: videos[currentIndex].name };
     document.querySelectorAll('.btn-option').forEach(b => b.classList.remove('active'));
-    document.querySelectorAll('.grid-cell').forEach(c => c.classList.remove('active'));
     document.getElementById('savedGroup').style.display = 'none';
     document.getElementById('summary').style.display = 'none';
     updateContactInfo();
@@ -412,7 +375,7 @@ function updateSummary() {
             <div class="summary-row"><span>Foot:</span><span>${currentData.foot}</span></div>
             <div class="summary-row"><span>Speed:</span><span>${currentData.run_speed}</span></div>
             <div class="summary-row"><span>Fake:</span><span>${currentData.fake}</span></div>
-            <div class="summary-row"><span>Position:</span><span>${currentData.side}-${currentData.height}</span></div>
+            <div class="summary-row"><span>Side:</span><span>${currentData.side}</span></div>
             <div class="summary-row"><span>Result:</span><span>${currentData.in_out}</span></div>
             <div class="summary-row"><span>Saved:</span><span>${currentData.saved}</span></div>
             <div class="summary-row"><span>Contact:</span><span>${currentData.contact_time ? currentData.contact_time + ' s' : 'not marked'}</span></div>
@@ -439,12 +402,9 @@ function saveAnnotation() {
 }
 
 function exportCSV() {
-    const headers = ['video_file', 'foot', 'side', 'height', 'in_out', 'saved',
-        'camera_angle', 'player_visibility', 'run_speed', 'fake', 'contact_time'];
-
-    let csv = headers.join(',') + '\n';
+    let csv = CSV_COLUMNS.join(',') + '\n';
     annotations.forEach(a => {
-        csv += headers.map(h => a[h] || '').join(',') + '\n';
+        csv += CSV_COLUMNS.map(h => a[h] || '').join(',') + '\n';
     });
 
     const blob = new Blob([csv], { type: 'text/csv' });

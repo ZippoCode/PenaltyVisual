@@ -302,8 +302,7 @@ The `annotations.csv` file has one row per clip, filled in by hand with an annot
 | Column | Values | Description |
 |---|---|---|
 | `video_file` | `penalty_001.mp4` | Filename relative to `videos_dir` |
-| `side` | `left`, `right`, `center` | **Label.** Where the kicker sends the ball: column of the 3×3 goal grid (L / C / R) clicked in the tool, from the kicker's point of view. The goalkeeper's dive plays no role. |
-| `height` | `low`, `mid`, `high` | Row of the same goal grid (Low / Mid / High) |
+| `side` | `left`, `right`, `center` | **Label.** Where the kicker sends the ball, from the kicker's point of view. The goalkeeper's dive plays no role. |
 | `foot` | `left`, `right` | Kicking foot |
 | `in_out` | `in`, `out` | Whether the ball ends up on target |
 | `saved` | `goal`, `saved`, `out` | Outcome of the kick |
@@ -372,4 +371,7 @@ changing the data.
 - The changes are listed first, and nothing happens until you confirm.
 - On `pull`, replaced and deleted local files are moved to `sync_backup/<date>/`. On `push`,
   B2 keeps the previous versions if the bucket lifecycle keeps all versions (the default).
+- Paths listed in `SYNC_EXCLUDE` (e.g. `data/videos`) are never copied nor deleted.
+- The previous versions take up space in the bucket: `rclone cleanup <remote>/<path>` deletes
+  them for good.
 - A missing or empty source folder is skipped, so it never empties the destination.

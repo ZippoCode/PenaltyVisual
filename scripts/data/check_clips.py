@@ -99,10 +99,8 @@ def main() -> None:
     for old in sheets.glob('*.jpg'):  # images of a previous report
         old.unlink()
     every = dataset + new
-    for pair in find_duplicates(every):
+    for pair in find_duplicates(every, first_new=len(dataset) if args.new_only else 0):
         first, second = every[pair.first], every[pair.second]
-        if args.new_only and second not in new:
-            continue
         group = 'new' if second in new else 'dataset'
         problems.append([second.name, group, 'duplicate', f'same footage as {first.name} (score {pair.score:.2f})'])
         cv2.imwrite(str(sheets / f'{first.stem}_{second.stem}.jpg'), draw_pair(first, second, pair.shift))
