@@ -21,7 +21,17 @@ are not mirrored at random: that would swap left and right, and the kicking foot
 the shots are seen from the same side of the pitch. For those clips left and right are
 swapped while training and scoring; ``predictions.csv`` gives them back in the original
 direction, so it can be compared with any other run. The baselines use the original
-labels and feet.
+labels and feet. ``--mirror_left_footed`` mirrors the left-footed kickers in the same way: every
+kicker looks right-footed and "left" is the natural side of all of them.
+
+The model sees 16 evenly spaced frames of the crop. ``--last_frames 17`` keeps only the end of the
+run-up, so that they are the last 16 consecutive frames (the extra one is used by the frame jitter).
+``--trainable_blocks 16`` trains the whole backbone except the patch and position embeddings.
+
+With the whole backbone some folds never start learning: the training loss stays at chance. ``--restart_below 0.7``
+starts a fold again, with another seed, when half-way through it gets less than 70% of its own training clips
+right (at most ``MAX_RESTARTS`` times). The held-out clips are never looked at for this choice; the number of
+restarts of each fold is in ``results.json``.
 
 Writes to ``--output_dir``: ``predictions.csv`` (the probabilities of every clip when
 it was held out), ``history.csv`` (one row per fold and epoch) and ``results.json``.
@@ -50,6 +60,7 @@ from penalty_visual.utils.seed import set_seed
 from penalty_visual.utils.wandb_logger import WandBLogger
 
 NUM_FRAMES = 16
+MAX_RESTARTS = 2
 
 
 class FramePool(nn.Module):
@@ -83,6 +94,23 @@ def mirror_clips(clips: torch.Tensor, labels: pd.Series, mirrored: np.ndarray) -
     labels = labels.copy()
     labels[mirrored] = labels[mirrored].map(lambda side: MIRRORED.get(side, side))
     return clips, labels
+
+
+def clips_to_mirror(annotations: pd.DataFrame, cameras: Optional[List[str]], left_footed: bool) -> np.ndarray:
+    """Which clips are mirrored: those of the given camera angles, or those of left-footed kickers."""
+    if left_footed:
+        return (annotations['foot'] == 'left').to_numpy()
+    return annotations['camera_angle'].isin(cameras or []).to_numpy()
+
+
+def select_frames(clips: torch.Tensor, drop_last: int, last_frames: Optional[int]) -> torch.Tensor:
+    """Leave out the last ``drop_last`` frames, then keep the last ``last_frames`` of the others."""
+    end = clips.shape[1] - drop_last
+    start = 0 if last_frames is None else end - last_frames
+    if start < 0 or end - start <= NUM_FRAMES:
+        raise ValueError(f"Not enough frames: {clips.shape[1]} in the crops, {drop_last} dropped, {last_frames} kept, "
+                         f"more than {NUM_FRAMES} needed")
+    return clips[:, start:end]
 
 
 def load_clips(crops_dir: Path, names: List[str]) -> torch.Tensor:
@@ -171,8 +199,12 @@ def predict(model: nn.Module, clips: torch.Tensor, device: torch.device, batch_s
 
 
 def train_fold(clips: torch.Tensor, labels: np.ndarray, train: np.ndarray, test: np.ndarray, num_classes: int,
-               args: argparse.Namespace, device: torch.device, wandb_logger: Optional[WandBLogger] = None) -> tuple:
-    """Train on one fold; returns the probabilities of the held-out clips and the history."""
+               args: argparse.Namespace, device: torch.device, wandb_logger: Optional[WandBLogger] = None,
+               can_restart: bool = False) -> tuple:
+    """Train on one fold; returns the probabilities of the held-out clips and the history.
+
+    With ``can_restart`` the probabilities are None if the training clips are not being learned half-way through.
+    """
     model = build_model(num_classes, args.trainable_blocks, args.dropout).to(device)
     backbone = [p for n, p in model.named_parameters() if p.requires_grad and not n.startswith('head')]
     optimizer = torch.optim.AdamW([{'params': backbone, 'lr': args.learning_rate},
@@ -202,6 +234,9 @@ def train_fold(clips: torch.Tensor, labels: np.ndarray, train: np.ndarray, test:
             scheduler.step()
             loss_sum += loss.item() * len(chunk)
             correct += int((logits.argmax(1) == y).sum())
+        if can_restart and epoch == (args.epochs + 1) // 2 and correct / len(train) < args.restart_below:
+            logger.info(f"epoch {epoch}/{args.epochs}: only {correct / len(train):.3f} of the training clips right")
+            return None, history
         probabilities = predict(model, clips[test], device, args.batch_size)
         row = {'epoch': epoch, 'train_loss': loss_sum / len(train), 'train_accuracy': correct / len(train),
                'test_loss': float(-np.log(probabilities[np.arange(len(test)), labels[test]] + 1e-9).mean()),
@@ -241,6 +276,10 @@ def main() -> None:
     parser.add_argument('--classes', nargs='+', default=None, help='Use only these classes, e.g. left right')
     parser.add_argument('--drop_last', type=int, default=0,
                         help='Leave out the last N frames before the contact')
+    parser.add_argument('--last_frames', type=int, default=None,
+                        help='Keep only the last N frames of the crops, after --drop_last. 17 gives 16 consecutive frames')
+    parser.add_argument('--mirror_left_footed', action='store_true',
+                        help='Mirror the clips of left-footed kickers (only with --label side, not with --mirror)')
     parser.add_argument('--mirror', nargs='+', default=None, metavar='CAMERA_ANGLE',
                         help='Mirror the clips of these camera angles, e.g. lateral (only with --label side)')
     parser.add_argument('--folds', type=int, default=5)
@@ -257,6 +296,8 @@ def main() -> None:
     parser.add_argument('--weight_decay', type=float, default=0.05)
     parser.add_argument('--dropout', type=float, default=0.5)
     parser.add_argument('--label_smoothing', type=float, default=0.1)
+    parser.add_argument('--restart_below', type=float, default=None,
+                        help='Restart a fold with another seed if its training accuracy is below this half-way through')
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--wandb', action='store_true', help='Follow the training on Weights & Biases (keys in .env)')
     parser.add_argument('--run_name', help='Group of the folds on Weights & Biases. Default: name of the output folder')
@@ -264,8 +305,10 @@ def main() -> None:
     paths = Config.from_yaml(args.config).paths
     if args.test_groups:
         args.folds = 1
-    if args.mirror and args.label != 'side':
-        parser.error('--mirror only works with --label side')
+    if (args.mirror or args.mirror_left_footed) and args.label != 'side':
+        parser.error('--mirror and --mirror_left_footed only work with --label side')
+    if args.mirror and args.mirror_left_footed:
+        parser.error('Use either --mirror or --mirror_left_footed')
     args.crops_dir = args.crops_dir or paths.kicker_crops_dir
     args.annotations = args.annotations or paths.annotations_file
     args.output_dir = args.output_dir or paths.finetune_dir
@@ -289,12 +332,12 @@ def main() -> None:
     labels = annotations[args.label].map(classes.index).to_numpy()
     foot = pd.get_dummies(annotations['foot']).to_numpy(dtype=float)
     clips = load_clips(args.crops_dir, annotations['clip'].tolist())
-    clips = clips[:, :clips.shape[1] - args.drop_last]
+    clips = select_frames(clips, args.drop_last, args.last_frames)
     # The baselines keep the original labels; the model trains and is scored on the mirrored ones.
-    mirrored = annotations['camera_angle'].isin(args.mirror or []).to_numpy()
+    mirrored = clips_to_mirror(annotations, args.mirror, args.mirror_left_footed)
     if mirrored.any():
         clips, model_side = mirror_clips(clips, annotations[args.label], mirrored)
-        logger.info(f"Mirrored {mirrored.sum()} clips ({', '.join(args.mirror)})")
+        logger.info(f"Mirrored {mirrored.sum()} clips ({'left-footed' if args.mirror_left_footed else ', '.join(args.mirror)})")
     else:
         model_side = annotations[args.label]
     model_labels = model_side.map(classes.index).to_numpy()
@@ -306,21 +349,29 @@ def main() -> None:
     for fold in args.only_folds if args.only_folds is not None else range(args.folds):
         train, test = folds[fold]
         logger.info(f"Fold {fold + 1}/{args.folds}: {len(train)} training clips, {len(test)} held out")
-        set_seed(args.seed + fold)
         baselines = baseline_accuracy(foot, labels, train, test)
-        wandb_logger = None
-        if args.wandb:
-            run_name = args.run_name or args.output_dir.name
-            wandb_logger = WandBLogger(f"{run_name}_fold{fold}", group=run_name, config={
-                'fold': fold, 'train_clips': len(train), 'test_clips': len(test), 'device': device.type,
-                **{k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}})
-        probabilities, history = train_fold(clips, model_labels, train, test, len(classes), args, device, wandb_logger)
+        for restarts in range(MAX_RESTARTS + 1):
+            set_seed(args.seed + fold + 1000 * restarts)
+            wandb_logger = None
+            if args.wandb:
+                run_name = args.run_name or args.output_dir.name
+                suffix = f"_restart{restarts}" if restarts else ''
+                wandb_logger = WandBLogger(f"{run_name}_fold{fold}{suffix}", group=run_name, config={
+                    'fold': fold, 'train_clips': len(train), 'test_clips': len(test), 'device': device.type,
+                    **{k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}})
+            probabilities, history = train_fold(clips, model_labels, train, test, len(classes), args, device, wandb_logger,
+                                                can_restart=args.restart_below is not None and restarts < MAX_RESTARTS)
+            if probabilities is not None:
+                break
+            logger.info(f"Fold {fold + 1}: restart {restarts + 1} with another seed")
+            if wandb_logger:
+                wandb_logger.finish()
         swap = [classes.index(MIRRORED.get(name, name)) for name in classes]
         probabilities[mirrored[test]] = probabilities[mirrored[test]][:, swap]  # back to the original direction
         if wandb_logger:
             wandb_logger.log_summary({f"baseline/{name}": value for name, value in baselines.items()})
             wandb_logger.finish()
-        results.append({'fold': fold, 'model': history[-1]['test_accuracy'], **baselines})
+        results.append({'fold': fold, 'model': history[-1]['test_accuracy'], **baselines, 'restarts': restarts})
         histories += [{'fold': fold, **row} for row in history]
         held_out = annotations.loc[test, ['clip', args.label]].rename(columns={args.label: 'label'})
         predictions.append(held_out.assign(fold=fold, **{f"p_{c}": probabilities[:, i]
