@@ -10,6 +10,14 @@ left-footed kickers so that +y is their natural side (left for a right-footer). 
 kicker's left is not assumed: it is measured on the data (``--check_hand``) from the camera side, which is the
 kicker's left in diagonal clips and their right in lateral clips.
 
+Ankles are not on the ground: seen from a broadcast camera about 11 degrees above the horizon, a point 10 cm high
+lands half a metre too far from the camera. The camera position is recovered from the homographies (principal
+point at the image centre) and ankles are projected at a fixed height instead: ``RUN_HEIGHT`` in the run-up,
+``CONTACT_HEIGHT`` for the support foot.
+
+The pose model often swaps left and right ankle when the kicking leg is on the camera side, so the support foot is
+not taken from the labels: it is the ankle that moves less, on the pitch, in the last frames before the contact.
+
 Clips where the ball, on the pitch, is more than ``--max_spot_error`` metres from the penalty spot are dropped:
 the calibration of those is wrong.
 
@@ -45,26 +53,69 @@ from penalty_visual.utils import logger  # noqa: E402
 
 L_ANKLE, R_ANKLE = 15, 16
 FPS = 25.0
+RUN_HEIGHT = 0.20  # metres: mean height of the two ankles while running
+CONTACT_HEIGHT = 0.10  # metres: ankle of a foot on the ground
+SUPPORT_FRAMES = 4  # last frames in which the support foot is still
+
+
+def camera_position(homography: np.ndarray, frame_size: tuple) -> np.ndarray:
+    """Camera (x, y, height) in pitch metres, assuming square pixels and the principal point at the centre."""
+    height, width = frame_size
+    centre = np.array([[1, 0, -width / 2], [0, 1, -height / 2], [0, 0, 1]])
+    to_image = centre @ np.linalg.inv(homography)
+    a, b = to_image[:, 0], to_image[:, 1]
+    # The first two columns of the rotation are orthogonal and equally long: least squares on 1 / focal².
+    known = np.array([a[0] * b[0] + a[1] * b[1], a[0] ** 2 + a[1] ** 2 - b[0] ** 2 - b[1] ** 2])
+    target = -np.array([a[2] * b[2], a[2] ** 2 - b[2] ** 2])
+    inverse_square = (known @ target) / (known @ known)
+    if not inverse_square > 0:
+        return np.full(3, np.nan)
+    scaled = np.diag([np.sqrt(inverse_square), np.sqrt(inverse_square), 1.0]) @ to_image
+    scaled /= np.sqrt(np.linalg.norm(scaled[:, 0]) * np.linalg.norm(scaled[:, 1]))
+    left, _, right = np.linalg.svd(np.c_[scaled[:, 0], scaled[:, 1], np.cross(scaled[:, 0], scaled[:, 1])])
+    position = -(left @ right).T @ scaled[:, 2]
+    return np.array([position[0], position[1], abs(position[2])])
+
+
+def video_size(path: Path) -> tuple:
+    """(height, width) of the frames."""
+    capture = cv2.VideoCapture(str(path))
+    size = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT)), int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
+    capture.release()
+    if not all(size):
+        raise ValueError(f"Cannot read the frame size of {path}")
+    return size
 
 
 class Calibration:
-    """Homographies of a clip, looked up by frame."""
+    """Homographies of a clip, looked up by frame. ``frame_size`` is needed only for points above the ground."""
 
-    def __init__(self, path: Path, max_gap: int):
+    def __init__(self, path: Path, max_gap: int, frame_size: Optional[tuple] = None):
         with np.load(path) as found:
             valid = np.isfinite(found['homographies'][:, 0, 0])
             self.frames, self.homographies = found['frame_indices'][valid], found['homographies'][valid]
             self.kick_frame = int(found['kick_frame'])
         self.max_gap = max_gap
+        self.camera = np.full(3, np.nan)
+        if frame_size is not None and len(self.homographies):
+            # The camera turns and zooms but does not move: the median over the frames is more stable.
+            cameras = np.array([camera_position(h, frame_size) for h in self.homographies])
+            cameras = cameras[np.isfinite(cameras).all(axis=1)]
+            if len(cameras):
+                self.camera = np.median(cameras, axis=0)
 
-    def project(self, frame: int, point) -> np.ndarray:
-        """A point of ``frame`` on the pitch, or NaN."""
+    def project(self, frame: int, point, height: float = 0.0) -> np.ndarray:
+        """A point of ``frame``, ``height`` metres above the pitch, seen from above, or NaN."""
         if not len(self.frames) or not np.isfinite(point).all():
             return np.full(2, np.nan)
         nearest = int(np.argmin(np.abs(self.frames - frame)))
         if abs(int(self.frames[nearest]) - frame) > self.max_gap:
             return np.full(2, np.nan)
-        return to_pitch(self.homographies[nearest], point)[0]
+        ground = to_pitch(self.homographies[nearest], point)[0]
+        if not height:
+            return ground
+        # On the line from the ground point to the camera, at the given height.
+        return ground + (self.camera[:2] - ground) * height / self.camera[2]
 
     def image_bottom(self, frame_size: tuple) -> np.ndarray:
         """Bottom centre of the image at the contact, on the pitch: the camera side of the scene."""
@@ -101,8 +152,8 @@ def clip_measures(calibration: Calibration, ball: np.ndarray, hand: float, foot:
     measures = {'spot_error': float(np.linalg.norm(ball * turn - np.array([PENALTY_SPOT_X, 0.0])))}
     with np.load(kicker_file) as pose:
         keypoints, indices = pose['keypoints'], pose['frame_indices']
-    support, kicking = (L_ANKLE, R_ANKLE) if foot == 'right' else (R_ANKLE, L_ANKLE)
-    ankles = np.array([local(calibration.project(int(i), (keypoints[t, L_ANKLE] + keypoints[t, R_ANKLE]) / 2))
+    ankles = np.array([local(calibration.project(int(i), (keypoints[t, L_ANKLE] + keypoints[t, R_ANKLE]) / 2,
+                                                 RUN_HEIGHT))
                        for t, i in enumerate(indices)])
     valid = np.flatnonzero(np.isfinite(ankles[:, 0]))
     if len(valid) >= 2:
@@ -120,15 +171,17 @@ def clip_measures(calibration: Calibration, ball: np.ndarray, hand: float, foot:
         if len(end) >= 2 and len(mid) >= 2:
             speed = lambda idx: np.linalg.norm(ankles[idx[-1]] - ankles[idx[0]]) / max(1, idx[-1] - idx[0]) * FPS
             measures['slowing'] = float(speed(mid) - speed(end))
-        contact = int(indices[last])
-        # The pose model sometimes swaps left and right (kickers seen from behind). At the contact the kicking
-        # foot is at the ball: the support foot is the ankle farther from it, whatever its label.
-        both = [local(calibration.project(contact, keypoints[last, joint])) for joint in (support, kicking)]
-        distances = [np.linalg.norm(point) if np.isfinite(point).all() else -1.0 for point in both]
-        sup, kick = (both[0], both[1]) if distances[0] >= distances[1] else (both[1], both[0])
-        measures['labels_swapped'] = float(distances[0] < distances[1])
-        measures['support_along'], measures['support_across'] = float(sup[0]), float(sup[1])
-        measures['kick_across'] = float(kick[1] - sup[1])
+    tail = range(max(0, len(indices) - SUPPORT_FRAMES), len(indices))
+    tracks = {joint: np.array([local(calibration.project(int(indices[t]), keypoints[t, joint], CONTACT_HEIGHT))
+                               for t in tail]) for joint in (L_ANKLE, R_ANKLE)}
+    if len(tail) >= 2 and all(np.isfinite(track).all() for track in tracks.values()):
+        path = {joint: np.linalg.norm(np.diff(track, axis=0), axis=1).sum() for joint, track in tracks.items()}
+        support = min(path, key=path.get)
+        kicking = R_ANKLE if support == L_ANKLE else L_ANKLE
+        measures['labels_swapped'] = float(support != (L_ANKLE if foot == 'right' else R_ANKLE))
+        along, across = np.median(tracks[support][-3:], axis=0)
+        measures['support_along'], measures['support_across'] = float(along), float(across)
+        measures['kick_across'] = float(tracks[kicking][-1, 1] - tracks[support][-1, 1])
     if keeper_file.exists():
         with np.load(keeper_file) as found:
             boxes, keeper_frames = found['keeper_boxes'], found['frame_indices']
@@ -157,10 +210,7 @@ def check_hand(clips: pd.DataFrame, paths, max_gap: int) -> Optional[float]:
             continue
         calibration = Calibration(file, max_gap)
         ball = ball_on_pitch(calibration, paths.kicker_crops_dir / f'{row.clip}.npz')
-        capture = cv2.VideoCapture(str(paths.videos_dir / f'{row.clip}.mp4'))
-        frame_size = (int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT)), int(capture.get(cv2.CAP_PROP_FRAME_WIDTH)))
-        capture.release()
-        bottom = calibration.image_bottom(frame_size)
+        bottom = calibration.image_bottom(video_size(paths.videos_dir / f'{row.clip}.mp4'))
         if not np.isfinite(ball).all() or not np.isfinite(bottom).all():
             continue
         camera_side = np.sign((bottom[1] - ball[1]) * frame_turn(ball))
@@ -201,7 +251,7 @@ def main() -> None:
         kicker = paths.wholebody_keypoints_dir / f'{row.clip}.npz'
         measures = {}
         if file.exists() and kicker.exists():
-            calibration = Calibration(file, args.max_gap)
+            calibration = Calibration(file, args.max_gap, video_size(paths.videos_dir / f'{row.clip}.mp4'))
             ball = ball_on_pitch(calibration, paths.kicker_crops_dir / f'{row.clip}.npz')
             if np.isfinite(ball).all():
                 measures = clip_measures(calibration, ball, args.hand, row.foot, kicker,
