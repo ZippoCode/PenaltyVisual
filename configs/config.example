@@ -34,6 +34,8 @@ paths:
 
   # Results
   checkpoints_dir: checkpoints/classifier
+  control_crops_dir: output/control_crops                # save_kicker_crops.py --after: they show the shot, only for control tests
+  control_crops_wide_dir: output/control_crops_wide      # the same with --scale 3: the ball stays in the crop longer
   finetune_dir: output/finetune
   prediction_videos_dir: output/prediction_videos        # render_predictions.py, private: TV footage
   schematic_dir: output/schematic                       # render_schematic.py: redrawn penalties, no footage

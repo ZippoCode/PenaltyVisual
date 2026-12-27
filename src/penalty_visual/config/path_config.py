@@ -30,6 +30,8 @@ class PathConfig:
     youtube_urls_file: Path
     yolo_dataset_dir: Path
     checkpoints_dir: Path
+    control_crops_dir: Path
+    control_crops_wide_dir: Path
     finetune_dir: Path
     prediction_videos_dir: Path
     schematic_dir: Path

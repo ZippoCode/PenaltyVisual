@@ -20,6 +20,13 @@ The kick frame is read from ``--kick_frames``; clips marked ``no_kicker`` there 
 skipped, clips that are not listed use ``KickDetector``. Clips that already have an
 output file are skipped unless ``--force`` is given; ``--force`` reuses the saved
 detections, ``--redetect`` repeats them.
+
+``--after N`` is a control test, never a prediction: the crops end N frames after the kick, so the model can see
+where the ball goes. They are written to ``paths.control_crops_dir``, away from the real ones, reusing their
+detections. ``--frames`` sets how many frames each crop file holds, ``--scale`` how wide the crop is.
+
+    python scripts/embeddings/save_kicker_crops.py --after 8 --frames 17
+    python scripts/embeddings/save_kicker_crops.py --after 8 --frames 17 --scale 3 --output_dir output/control_crops_wide
 """
 import argparse
 import time
@@ -67,7 +74,7 @@ def load_boxes(path: Path, num_frames: int) -> Optional[tuple]:
 
 
 def extract_crops(video_path: Path, detector: ObjectDetector, filler: KickerGapFiller, cropper: KickerCropper,
-                  num_frames: int, kick: Optional[tuple], saved_path: Optional[Path]) -> dict:
+                  num_frames: int, kick: Optional[tuple], saved_path: Optional[Path], after: int = 0) -> dict:
     with VideoProcessor(str(video_path)) as vp:
         frames = vp.extract_all_frames_as_array()
     saved = load_boxes(saved_path, len(frames)) if saved_path else None
@@ -84,15 +91,17 @@ def extract_crops(video_path: Path, detector: ObjectDetector, filler: KickerGapF
     if not 1 <= kick_frame <= len(frames):
         raise ValueError(f"No frames before the kick (kick frame {kick_frame})")
 
-    window_start = max(0, kick_frame - num_frames)
-    boxes = filler.fill(frames, drop_outliers(kicker_boxes), window_start, kick_frame)
-    n_tracked = int(np.isfinite(boxes[window_start:kick_frame, 0]).sum())
+    end = kick_frame + after  # the kick frame, unless this is a control test
+    if end > len(frames):
+        raise ValueError(f"Only {len(frames) - kick_frame} frames after the kick, {after} needed")
+    window_start = max(0, end - num_frames)
+    boxes = filler.fill(frames, drop_outliers(kicker_boxes), window_start, end)
+    n_tracked = int(np.isfinite(boxes[window_start:end, 0]).sum())
     if n_tracked == 0:
-        raise ValueError("Kicker never found in the frames before the kick")
-    # Boxes at or after the kick frame, and before the window, are left out.
-    crop_boxes = cropper.compute_crop_boxes(kick_frame - window_start,
-                                            as_detections(boxes[window_start:kick_frame]))
-    raw_indices = np.arange(kick_frame - num_frames, kick_frame)
+        raise ValueError("Kicker never found in the frames of the crop")
+    # Boxes outside the window are left out: without ``after``, everything from the kick frame on.
+    crop_boxes = cropper.compute_crop_boxes(end - window_start, as_detections(boxes[window_start:end]))
+    raw_indices = np.arange(end - num_frames, end)
     indices = np.maximum(raw_indices, 0)
     selected_boxes = [crop_boxes[i - window_start] for i in indices]
     crops = cropper.crop(frames[indices], selected_boxes)
@@ -132,10 +141,19 @@ def main() -> None:
     parser.add_argument('--clips', nargs='+', default=None, help='Only these clips, e.g. penalty_001 penalty_031')
     parser.add_argument('--force', action='store_true', help='Rebuild clips that already have an output file')
     parser.add_argument('--redetect', action='store_true', help='With --force, repeat the detections as well')
+    parser.add_argument('--frames', type=int, help='Frames in each crop file. Default: embedding.runup_frames in the config')
+    parser.add_argument('--after', type=int, default=0,
+                        help='Control test only: end the crops N frames after the kick. Default folder: paths.control_crops_dir')
+    parser.add_argument('--scale', type=float, help='Crop side, in kicker heights. Default: embedding.crop_scale in the config')
     args = parser.parse_args()
 
     config = Config.from_yaml(args.config)
-    output_dir = Path(args.output_dir or config.paths.kicker_crops_dir)
+    crops_dir = Path(config.paths.kicker_crops_dir)
+    if args.after < 0 or (args.frames is not None and args.frames < 1):
+        parser.error('--after cannot be negative and --frames must be positive')
+    output_dir = Path(args.output_dir or (config.paths.control_crops_dir if args.after else crops_dir))
+    if (args.after or args.frames or args.scale) and output_dir.resolve() == crops_dir.resolve():
+        parser.error('--after, --frames and --scale cannot write in paths.kicker_crops_dir: use --output_dir')
     kick_frames_file = Path(args.kick_frames or config.paths.kick_frames_file)
     output_dir.mkdir(parents=True, exist_ok=True)
     # Always written with the crops, so that they never show an older version.
@@ -154,7 +172,7 @@ def main() -> None:
         if kick_frames_file.exists() else {}
     detector = ObjectDetector(config_path=args.config)
     filler = KickerGapFiller(args.person_weights or config.yolo.gap_filler_weights)
-    cropper = KickerCropper(output_size=config.embedding.crop_size, scale=config.embedding.crop_scale)
+    cropper = KickerCropper(output_size=config.embedding.crop_size, scale=args.scale or config.embedding.crop_scale)
     done, skipped, no_kicker, failed = 0, 0, 0, []
     start = time.time()
 
@@ -170,9 +188,10 @@ def main() -> None:
             continue
         try:
             result = extract_crops(Path(config.paths.videos_dir) / row.video_file, detector, filler, cropper,
-                                   config.embedding.runup_frames,
+                                   args.frames or config.embedding.runup_frames,
                                    None if kick is None else (int(kick.kick_frame), kick.status),
-                                   None if args.redetect else output_path)
+                                   None if args.redetect else output_path if output_path.exists()
+                                   else crops_dir / output_path.name, args.after)
             metadata = {k: v for k, v in row._asdict().items() if k != 'video_file'}
             # Write to a temporary name first: an interrupted run never leaves a truncated clip behind.
             partial_path = output_dir / f"{clip}.partial"

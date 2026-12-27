@@ -9,7 +9,8 @@ the files keep the same relative paths in a private Modal volume.
 
 ``upload`` is needed once, and again when crops, annotations or groups change. ``train`` downloads the
 results at the end; with ``--detach`` it goes on if this computer disconnects, and ``download``
-fetches the results later. They are the same files written by the training script, with the folds joined.
+fetches the results later. ``--crops control_crops_dir`` in ``upload`` and ``train`` uses another crop folder of the
+config, e.g. the one of a control test. They are the same files written by the training script, with the folds joined.
 If the ``WANDB_`` keys are in ``.env``, every fold can be followed live on Weights & Biases.
 """
 import json
@@ -132,20 +133,20 @@ def fetch_results(name: str) -> None:
 
 
 @app.local_entrypoint()
-def upload() -> None:
+def upload(crops: str = 'kicker_crops_dir') -> None:
     """Copy crops, annotations and groups to the volume. The crops are compressed without loss."""
-    crops = sorted(local_path('kicker_crops_dir').glob('*.npz'))
-    if not crops:
-        raise SystemExit(f"No crops in {local_path('kicker_crops_dir')}")
+    files = sorted(local_path(crops).glob('*.npz'))
+    if not files:
+        raise SystemExit(f"No crops in {local_path(crops)}")
     with tempfile.TemporaryDirectory() as folder, volume.batch_upload(force=True) as batch:
         for name in ('annotations_file', 'clip_groups_file'):
             batch.put_file(local_path(name), str(remote_path(name)))
-        for crop in crops:
+        for crop in files:
             compressed = Path(folder) / crop.name
             compress(crop, compressed)
-            batch.put_file(compressed, str(remote_path('kicker_crops_dir') / crop.name))
+            batch.put_file(compressed, str(remote_path(crops) / crop.name))
         size = sum(path.stat().st_size for path in Path(folder).iterdir())
-        print(f"Uploading {len(crops)} crops ({size / 1e9:.2f} GB) to the volume {SETTINGS['volume_name']}")
+        print(f"Uploading {len(files)} crops ({size / 1e9:.2f} GB) to the volume {SETTINGS['volume_name']}")
     print("Upload finished")
 
 
@@ -157,10 +158,10 @@ def compress(source: Path, target: Path) -> None:
 
 
 @app.local_entrypoint()
-def train(name: str, options: str = '', folds: int = 5, only_folds: str = '') -> None:
+def train(name: str, options: str = '', folds: int = 5, only_folds: str = '', crops: str = 'kicker_crops_dir') -> None:
     """``options`` goes to the training script; ``only_folds`` is a list such as "0,2"."""
     arguments = shlex.split(options)
-    managed = {'--folds', '--only_folds', '--output_dir', '--config', '--wandb', '--run_name'} & {item.split('=')[0] for item in arguments}
+    managed = {'--folds', '--only_folds', '--output_dir', '--config', '--wandb', '--run_name', '--crops_dir'} & {item.split('=')[0] for item in arguments}
     if managed:
         raise SystemExit(f"Not allowed in --options: {', '.join(sorted(managed))}")
     if '--test_groups' in arguments:
@@ -174,7 +175,8 @@ def train(name: str, options: str = '', folds: int = 5, only_folds: str = '') ->
         exists = False
     if exists:
         raise SystemExit(f"The run {name} is already in the volume: choose another --name")
-    summary = train_folds.remote(name, selected, [*arguments, '--folds', str(folds)])
+    summary = train_folds.remote(name, selected, [*arguments, '--folds', str(folds),
+                                                 '--crops_dir', str(VOLUME_DIR / remote_path(crops))])
     print(json.dumps(summary, indent=2))
     fetch_results(name)
 
