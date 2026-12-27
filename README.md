@@ -2,7 +2,7 @@
 
 > Predicting soccer penalty kick direction from pre-kick player movements using Human Action Recognition embeddings and deep learning.
 
-![A penalty redrawn from the measured poses: the run-up, the stop at the contact with the prediction "left 63%", then the shot to the left](docs/assets/penalty-left-correct.gif)
+![A penalty redrawn from the measured poses: the run-up, the stop at the contact with the prediction "left 61%", then the shot to the left](docs/assets/penalty-left-correct.gif)
 
 *One penalty, redrawn from what the pipeline measures in the broadcast: kicker, goalkeeper and pitch. It pauses at the foot-ball contact, where the model makes its prediction: what follows is only drawn, the model never sees it. The clips are TV broadcasts, so no video frames are published here; clothes and colours are invented.*
 
@@ -18,31 +18,58 @@ Given a video clip of a penalty kick, the system predicts whether the shot will 
 
 ## Results
 
-**Before the contact, no model reliably beats a one-line rule: "right-footers shoot left, left-footers shoot right".**
+**From the video of the kicker up to the contact, the model finds the side of the shot 68.6% of the time. A one-line rule, "right-footers shoot left, left-footers shoot right", stops at 56.2%.** This comes from cross-validation and still has to be confirmed on matches never used before.
 
 | Input | Accuracy (95% interval) | Difference from the foot rule | AUC |
 |---|---|---|---|
-| Most frequent side | 51.7% | | |
+| Most frequent side | 53.0% | | |
+| Kicking foot only | 56.2% | | |
+| Video of the kicker, up to one frame before the contact | 65.4% (61.9 to 69.0) | +9.2 (+4.0 to +14.6) | 0.699 |
+| **Video of the kicker, up to the contact** | **68.6%** (64.6 to 72.8) | **+12.4** (+8.0 to +17.2) | **0.750** |
+
+- **Model:** MViTv2-S pre-trained on Kinetics-400, with all its blocks fine-tuned on the last 16 frames; left-footers are mirrored.
+- **Protocol:** 5-fold cross-validation on the same left/right clips for every row. Clips of the same match or kicker always stay in the same fold, and the intervals resample whole matches. A fold that is not learning its own training clips half-way through starts again with another seed; the held-out clips play no part in that choice.
+- **Where the signal is:** in the last moments before the contact. In earlier runs with the same settings, stopping two frames before was no better than the foot rule.
+
+Accuracy by camera angle:
+
+| Camera angle | Foot rule | One frame before the contact | Up to the contact |
+|---|---|---|---|
+| Diagonal | 52.9% | 69.5% | 75.1% |
+| Lateral | 61.0% | 65.1% (gain not significant) | 67.8% |
+| Frontal | 51.9% | 40.7% | 35.2% |
+
+**Limits**
+
+- The choice of fine-tuning every block came from tests on these same clips, so the numbers may be a little optimistic until they are confirmed on new matches.
+- On frontal views, which are few, the model does worse than chance; the reason is not known yet.
+- Broadcast footage at 25 frames per second, with a kicker about 100 pixels tall. The moment of the contact is marked by hand.
+
+### Earlier attempts
+
+None of these reliably beats the foot rule. They were measured with the same protocol on a smaller version of the dataset, so compare them only with the foot rule in this table.
+
+| Input | Accuracy (95% interval) | Difference from the foot rule | AUC |
+|---|---|---|---|
 | Kicking foot only | 56.0% | | |
-| Video of the kicker (MViTv2-S, fine-tuned) | 57.0% (52.8 to 61.2) | +1.0 (-3.5 to +6.7) | 0.602 |
+| Video of the kicker, only the last two blocks fine-tuned | 57.0% (52.8 to 61.2) | +1.0 (-3.5 to +6.7) | 0.602 |
 | Kicker's pose | 53.8% (49.6 to 58.4) | -2.2 (-6.8 to +2.2) | 0.543 |
 | Foot + goalkeeper | 54.3% (50.6 to 58.3) | -1.7 (-5.3 to +1.0) | 0.553 |
-| Foot + kicker, in metres on the pitch | 57.5% (53.7 to 61.7) | +1.5 (-0.4 to +3.6) | 0.600 |
-| **Foot + kicker + goalkeeper, in metres on the pitch** | **57.5% (53.1 to 61.0)** | **+1.5 (-1.2 to +3.9)** | **0.603** |
+| Foot + kicker, in metres on the pitch | 56.3% (52.0 to 59.8) | +0.3 (-1.9 to +2.4) | 0.575 |
+| Foot + kicker + goalkeeper, in metres on the pitch | 56.8% (52.1 to 60.6) | +0.9 (-2.1 to +3.6) | 0.593 |
 
-- **Protocol:** 5-fold cross-validation on the same left/right clips for every row. Clips of the same match or kicker always stay in the same fold, and the intervals resample whole matches.
-- **Is the pipeline able to learn?** Yes: the same video model, on the same crops, recognises the kicking foot with an AUC of 0.82. The side of the shot leaves much weaker traces before the contact.
-- **Limits:** broadcast footage, with a kicker about 100 pixels tall; the camera calibration does not work on frontal views yet.
+- **What was holding the video model back:** the frozen blocks. With only two trainable blocks it could barely tell the side even when shown the frames after the kick (AUC 0.60); with all of them it reached 0.83 on the same clips.
+- **Correction (2026-12-27):** the rows in metres used to read 57.5%. Ankles were projected as if they touched the ground, and the support foot was often confused with the kicking foot; with both fixed, most of the small advantage is gone. The camera calibration does not work on frontal views yet.
 
 ### Examples
 
-Predictions of the last model in the table, each made without that clip in training. They were chosen because they are easy to read, one of them wrong on purpose: over all the clips the model is right 57.5% of the time.
+These drawings, like the one at the top, show the model in metres (foot, kicker and goalkeeper), not the video model: each prediction was made without that clip in training. They were chosen because they are easy to read, one of them wrong on purpose: over all the clips the model in metres is right 56.8% of the time.
 
 | Correct | Wrong |
 |---|---|
-| ![Prediction right 70%, shot to the right](docs/assets/penalty-right-correct.gif) | ![Prediction left 60%, shot to the right](docs/assets/penalty-wrong.gif) |
+| ![Prediction right 67%, shot to the right](docs/assets/penalty-right-correct.gif) | ![Prediction left 56%, shot to the right](docs/assets/penalty-wrong.gif) |
 
-The path of the ball is not measured: it goes straight to the side and height annotated by hand.
+The path of the ball is not measured: it goes straight to the side annotated by hand, always at the same height.
 
 ---
 
@@ -174,12 +201,14 @@ Train with a stratified train/val/test split (70 / 15 / 15):
 python scripts/train/run_train.py
 ```
 
-To fine-tune the last blocks of MViTv2-S on the kicker crops, with 5-fold cross-validation:
+To fine-tune MViTv2-S on the kicker crops with 5-fold cross-validation, with the settings of the results above:
 
 ```bash
 python scripts/embeddings/save_kicker_crops.py
-python scripts/train/run_train_kfold.py
+python scripts/train/run_train_kfold.py --classes left right --trainable_blocks 16 --last_frames 17 --mirror_left_footed --restart_below 0.7
 ```
+
+Add `--drop_last 1` to stop one frame before the contact. Without options only the last two blocks are trained, on three classes.
 
 Clips of the same match or kicker, listed in `paths.clip_groups_file` (a CSV with `video_file` and `group`), always stay in the same fold; `--ignore_groups` mixes them. `--test_groups` trains once on all the other groups and scores on the given ones.
 
