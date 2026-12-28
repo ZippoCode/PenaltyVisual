@@ -18,7 +18,7 @@ Given a video clip of a penalty kick, the system predicts whether the shot will 
 
 ## Results
 
-**From the video of the kicker up to the contact, the model finds the side of the shot 68.6% of the time. A one-line rule, "right-footers shoot left, left-footers shoot right", stops at 56.2%.** This comes from cross-validation and still has to be confirmed on matches never used before.
+**From the video of the kicker up to the contact, the model finds the side of the shot 68.6% of the time. A one-line rule, "right-footers shoot left, left-footers shoot right", stops at 56.2%.** This comes from cross-validation and still has to be confirmed on matches never used before. **Frontal views, with the camera behind the kicker, are not supported yet:** they count in these numbers, but the model does not work on them.
 
 | Input | Accuracy (95% interval) | Difference from the foot rule | AUC |
 |---|---|---|---|
@@ -37,12 +37,14 @@ Accuracy by camera angle:
 |---|---|---|---|
 | Diagonal | 52.9% | 69.5% | 75.1% |
 | Lateral | 61.0% | 65.1% (gain not significant) | 67.8% |
-| Frontal | 51.9% | 40.7% | 35.2% |
+| Frontal (not supported yet) | 51.9% | 40.7% | 35.2% |
+
+Without the frontal views the model reaches 71.5% (68.1 to 75.7) up to the contact and 67.5% (64.3 to 71.5) one frame before, against 56.6% for the foot rule. This was computed after seeing the errors, so the main result remains the one on all the clips.
 
 **Limits**
 
 - The choice of fine-tuning every block came from tests on these same clips, so the numbers may be a little optimistic until they are confirmed on new matches.
-- On frontal views, which are few, the model does worse than chance; the reason is not known yet.
+- Frontal views are not supported yet. The model cannot tell the side there even when shown the frames after the kick (AUC 0.46, against 0.81 on lateral and 0.88 on diagonal views). The likely reason, not proven, is that there are too few of them to learn from.
 - Broadcast footage at 25 frames per second, with a kicker about 100 pixels tall. The moment of the contact is marked by hand.
 
 ### Earlier attempts

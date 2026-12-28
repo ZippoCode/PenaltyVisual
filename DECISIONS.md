@@ -9,7 +9,7 @@ passaggi intermedi, resta nella cronologia git: `git show 790fcda:DECISIONS.md`.
 - **Dataset:** 821 clip annotate in `data/penalty_clips/`, numerate da 1 a 821 senza buchi; 688 sono tiri a sinistra o a destra, 676 quelle usate nelle prove.
 - **Risultato:** il modello video con tutti i blocchi addestrati batte il solo piede (56,2%): 68,6% fino al contatto, 65,4% un fotogramma prima. È cross-validation con le partite separate: manca la conferma su clip mai usate. Vedi "Prossime prove sul modello video".
 - **Perché prima non funzionava:** si addestravano solo gli ultimi 2 blocchi su 16. I risultati negativi del fine-tuning riportati più sotto valgono solo per quella configurazione.
-- **Per inquadratura:** forte nelle diagonali (75,1% al contatto), presente nelle laterali (67,8%, non dimostrato un fotogramma prima), sotto il caso nelle frontali (35,2%, 54 clip, causa non nota).
+- **Per inquadratura:** forte nelle diagonali (75,1% al contatto), presente nelle laterali (67,8%, non dimostrato un fotogramma prima), sotto il caso nelle frontali (35,2%, 54 clip): per ora non sono coperte.
 - **Altre strade:** posa del tiratore, portiere e misure in metri sul campo non battono il piede.
 - **Prossimo passo:** raccogliere partite nuove (stima: almeno 200–250 rigori) per la conferma.
 
@@ -334,6 +334,9 @@ Analisi esplorativa sulle stesse 676 clip e gli stessi fold di `pitch_20261226/`
 - **Ripartenze:** fold 3 e 4 (contando da 0) in tutte e due le corse, 1 o 2 volte ciascuno; alla fine tutti i fold imparano le proprie clip (87–97%).
 - **Limite:** la scelta di addestrare tutti i blocchi è nata da controlli sulle stesse clip. Serve la conferma su clip mai usate.
 - **Alternativa scartata:** tenere la corsa migliore tra più seed, perché sceglierebbe guardando il test.
+- **Analisi delle frontali (2026-12-27, esplorativa):** 54 clip da 13 gruppi; annotazioni riviste a vista, nessun errore trovato, telecamera sempre dietro il tiratore. Il modello non legge il lato nemmeno quando vede il tiro partito (AUC 0,457, contro 0,814 nelle laterali e 0,880 nelle diagonali): in questa inquadratura non ha imparato a leggerlo. 33 delle 54 clip stanno nello stesso fold, dove per imparare ne restano 21 frontali su 540. Causa probabile, non dimostrata: troppo pochi esempi, e la regola imparata nelle altre inquadrature non vale qui. L'andare sotto il caso può essere sfortuna: l'intervallo dell'AUC (0,167–0,532) comprende 0,5.
+- **Senza le frontali (calcolato dopo aver visto i risultati, non sostituisce il dato principale):** 622 clip, 71,5% (68,1–75,7) al contatto e 67,5% (64,3–71,5) un fotogramma prima, contro 56,6% del piede.
+- **Frontali dichiarate non coperte (2026-12-27):** README e Notion dicono che per ora il modello vale per laterali e diagonali. Il risultato principale resta quello su tutte le clip (68,6%); quello senza frontali (71,5%) sta accanto, indicato come calcolato a posteriori. Nella conferma sulle partite nuove si riportano tutti e due. Alternativa: raccogliere molte più frontali e riaddestrare, rimandata.
 - **Prova 2, ultima:** un modello video auto-supervisionato congelato (V-JEPA 2 o VideoMAE V2) con una testa piccola.
 - **Quando una prova vale:** solo se l'intervallo al 95% della differenza dal piede è tutto sopra zero, poi conferma su clip mai usate. Nessun'altra variante.
 - **Alternative scartate:** reti più grandi addestrate per intero (la loss di test non è mai scesa sotto quella del caso, 0,693); indovinare a occhio i rigori come "tetto" (un modello può vedere più di una persona).
